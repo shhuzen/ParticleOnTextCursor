@@ -139,6 +139,9 @@ namespace ParticleOnTextCursor
         public bool Enabled { get; set; }
         public int Density { get; set; }
         public float SpeedMultiplier { get; set; }
+        public int OffsetX { get; set; }
+        public int OffsetY { get; set; }
+        public int EmitDirectionDeg { get; set; }
         public bool FallbackToMouseCursor { get; set; }
 
         public bool ComboEnabled { get; set; }
@@ -163,7 +166,10 @@ namespace ParticleOnTextCursor
         {
             Enabled = true;
             Density = 8;
-            SpeedMultiplier = 1.0f;
+            SpeedMultiplier = 1.2f;
+            OffsetX = 0;
+            OffsetY = 0;
+            EmitDirectionDeg = -90;
             FallbackToMouseCursor = true;
             ComboEnabled = true;
             ComboTimeoutSeconds = 2.0f;
@@ -351,6 +357,16 @@ namespace ParticleOnTextCursor
                         if (settings.Density > 40) settings.Density = 40;
                         if (settings.SpeedMultiplier < 0.2f) settings.SpeedMultiplier = 0.2f;
                         if (settings.SpeedMultiplier > 3.0f) settings.SpeedMultiplier = 3.0f;
+                        if (settings.OffsetX < -150) settings.OffsetX = -150;
+                        if (settings.OffsetX > 150) settings.OffsetX = 150;
+                        if (settings.OffsetY < -150) settings.OffsetY = -150;
+                        if (settings.OffsetY > 150) settings.OffsetY = 150;
+                        if (settings.EmitDirectionDeg < -180) settings.EmitDirectionDeg = -180;
+                        if (settings.EmitDirectionDeg > 180) settings.EmitDirectionDeg = 180;
+                        if (settings.EmitDirectionDeg == 0 && json.IndexOf("EmitDirectionDeg", StringComparison.Ordinal) < 0)
+                        {
+                            settings.EmitDirectionDeg = -90;
+                        }
                         if (settings.ComboTimeoutSeconds < 0.5f) settings.ComboTimeoutSeconds = 0.5f;
                         if (settings.ComboTimeoutSeconds > 10.0f) settings.ComboTimeoutSeconds = 10.0f;
                         if (settings.ComboThreshold < 0) settings.ComboThreshold = 0;

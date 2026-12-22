@@ -24,6 +24,10 @@ namespace ParticleOnTextCursor
         private Label _lblDensityValue;
         private TrackBar _trkSpeed;
         private Label _lblSpeedValue;
+        private NumericUpDown _numOffsetX;
+        private NumericUpDown _numOffsetY;
+        private TrackBar _trkDirection;
+        private Label _lblDirectionValue;
 
         private CheckBox _chkComboEnabled;
         private CheckBox _chkComboBoost;
@@ -59,7 +63,7 @@ namespace ParticleOnTextCursor
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(540, 705);
+            ClientSize = new Size(540, 775);
             Font = new Font("Segoe UI", 9F);
 
             try
@@ -130,12 +134,12 @@ namespace ParticleOnTextCursor
 
             y += 100;
 
-            // --- Density & Speed Group ---
+            // --- Density, Speed & Direction Group ---
             GroupBox grpPhysics = new GroupBox
             {
-                Text = "Густота и скорость",
+                Text = "Густота, скорость, смещение и направление вылета",
                 Location = new Point(14, y),
-                Size = new Size(512, 96)
+                Size = new Size(512, 166)
             };
 
             grpPhysics.Controls.Add(new Label { Text = "Густота (частиц):", Location = new Point(14, 24), AutoSize = true });
@@ -148,10 +152,27 @@ namespace ParticleOnTextCursor
             _lblSpeedValue = new Label { Location = new Point(438, 60), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkSpeed.ValueChanged += ControlValueChanged;
 
-            grpPhysics.Controls.AddRange(new Control[] { _trkDensity, _lblDensityValue, _trkSpeed, _lblSpeedValue });
+            grpPhysics.Controls.Add(new Label { Text = "Смещение X (лево/право):", Location = new Point(14, 96), AutoSize = true });
+            _numOffsetX = new NumericUpDown { Location = new Point(176, 92), Width = 70, Minimum = -150, Maximum = 150, Increment = 5 };
+            _numOffsetX.ValueChanged += ControlValueChanged;
+
+            grpPhysics.Controls.Add(new Label { Text = "Смещение Y (выше/ниже):", Location = new Point(265, 96), AutoSize = true });
+            _numOffsetY = new NumericUpDown { Location = new Point(424, 92), Width = 70, Minimum = -150, Maximum = 150, Increment = 5 };
+            _numOffsetY.ValueChanged += ControlValueChanged;
+
+            grpPhysics.Controls.Add(new Label { Text = "Направление:", Location = new Point(14, 130), AutoSize = true });
+            _trkDirection = new TrackBar { Location = new Point(108, 124), Width = 260, Minimum = -180, Maximum = 180, TickFrequency = 45 };
+            _lblDirectionValue = new Label { Location = new Point(374, 130), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            _trkDirection.ValueChanged += ControlValueChanged;
+
+            grpPhysics.Controls.AddRange(new Control[]
+            {
+                _trkDensity, _lblDensityValue, _trkSpeed, _lblSpeedValue,
+                _numOffsetX, _numOffsetY, _trkDirection, _lblDirectionValue
+            });
             Controls.Add(grpPhysics);
 
-            y += 104;
+            y += 174;
 
             // --- Combo Counter Group ---
             GroupBox grpCombo = new GroupBox
@@ -277,6 +298,9 @@ namespace ParticleOnTextCursor
 
             _trkDensity.Value = Math.Max(_trkDensity.Minimum, Math.Min(_trkDensity.Maximum, _settings.Density));
             _trkSpeed.Value = Math.Max(_trkSpeed.Minimum, Math.Min(_trkSpeed.Maximum, (int)Math.Round(_settings.SpeedMultiplier * 100f)));
+            _numOffsetX.Value = Math.Max(_numOffsetX.Minimum, Math.Min(_numOffsetX.Maximum, _settings.OffsetX));
+            _numOffsetY.Value = Math.Max(_numOffsetY.Minimum, Math.Min(_numOffsetY.Maximum, _settings.OffsetY));
+            _trkDirection.Value = Math.Max(_trkDirection.Minimum, Math.Min(_trkDirection.Maximum, _settings.EmitDirectionDeg));
 
             _chkComboEnabled.Checked = _settings.ComboEnabled;
             _chkComboBoost.Checked = _settings.ComboBoostParticles;
@@ -337,6 +361,19 @@ namespace ParticleOnTextCursor
             _lblDensityValue.Text = _trkDensity.Value.ToString();
             _lblSpeedValue.Text = string.Format("{0:0.0}x", _trkSpeed.Value / 100.0);
             _lblComboTimeoutValue.Text = string.Format("{0:0.0} с", _trkComboTimeout.Value / 10.0);
+            _lblDirectionValue.Text = FormatDirection(_trkDirection.Value);
+        }
+
+        private static string FormatDirection(int deg)
+        {
+            if (deg >= -112 && deg <= -68) return string.Format("Вверх ({0}°)", deg);
+            if (deg > -68 && deg < -22) return string.Format("Вверх-вправо ({0}°)", deg);
+            if (deg >= -22 && deg <= 22) return string.Format("Вправо ({0}°)", deg);
+            if (deg > 22 && deg < 68) return string.Format("Вниз-вправо ({0}°)", deg);
+            if (deg >= 68 && deg <= 112) return string.Format("Вниз ({0}°)", deg);
+            if (deg > 112 && deg < 158) return string.Format("Вниз-влево ({0}°)", deg);
+            if (deg < -112 && deg > -158) return string.Format("Вверх-влево ({0}°)", deg);
+            return string.Format("Влево ({0}°)", deg);
         }
 
         private void ControlValueChanged(object sender, EventArgs e)
@@ -348,6 +385,9 @@ namespace ParticleOnTextCursor
             _settings.FallbackToMouseCursor = _chkFallbackMouse.Checked;
             _settings.Density = _trkDensity.Value;
             _settings.SpeedMultiplier = _trkSpeed.Value / 100.0f;
+            _settings.OffsetX = (int)_numOffsetX.Value;
+            _settings.OffsetY = (int)_numOffsetY.Value;
+            _settings.EmitDirectionDeg = _trkDirection.Value;
             _settings.ComboEnabled = _chkComboEnabled.Checked;
             _settings.ComboBoostParticles = _chkComboBoost.Checked;
             _settings.ComboPosition = (ComboPosition)_cmbComboPos.SelectedIndex;
@@ -469,6 +509,9 @@ namespace ParticleOnTextCursor
                 _settings.GlobalHotkeyEnabled = defaults.GlobalHotkeyEnabled;
                 _settings.Density = defaults.Density;
                 _settings.SpeedMultiplier = defaults.SpeedMultiplier;
+                _settings.OffsetX = defaults.OffsetX;
+                _settings.OffsetY = defaults.OffsetY;
+                _settings.EmitDirectionDeg = defaults.EmitDirectionDeg;
                 _settings.FallbackToMouseCursor = defaults.FallbackToMouseCursor;
                 _settings.ComboEnabled = defaults.ComboEnabled;
                 _settings.ComboTimeoutSeconds = defaults.ComboTimeoutSeconds;

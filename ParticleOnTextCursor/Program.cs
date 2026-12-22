@@ -23,13 +23,21 @@ namespace ParticleOnTextCursor
         [STAThread]
         static void Main(string[] args)
         {
+            bool benchmarkMode = args != null && args.Any(a => string.Equals(a, "--benchmark", StringComparison.OrdinalIgnoreCase));
+            if (benchmarkMode)
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new ParticleForm(false, true));
+                return;
+            }
+
             ShowSettingsMessageId = RegisterWindowMessage("ParticleOnTextCursor_ShowSettings_Msg");
 
             bool createdNew;
             _singleInstanceMutex = new Mutex(true, @"Local\ParticleOnTextCursor_SingleInstance_Mutex", out createdNew);
             if (!createdNew)
             {
-                // Signal running instance to open its Settings window immediately
                 if (ShowSettingsMessageId != 0)
                 {
                     PostMessage(HWND_BROADCAST, ShowSettingsMessageId, IntPtr.Zero, IntPtr.Zero);
@@ -42,7 +50,7 @@ namespace ParticleOnTextCursor
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 bool openSettings = args != null && args.Any(a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase));
-                Application.Run(new ParticleForm(openSettings));
+                Application.Run(new ParticleForm(openSettings, false));
             }
             finally
             {

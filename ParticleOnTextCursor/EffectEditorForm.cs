@@ -358,7 +358,7 @@ namespace ParticleOnTextCursor
             if (_emitTickCounter >= 20)
             {
                 _emitTickCounter = 0;
-                _previewEmitter.Emit(_previewPanel.Width * 0.5f, _previewPanel.Height * 0.6f, EditedPreset, 8, 0.7f, 0, false);
+                _previewEmitter.Emit(_previewPanel.Width * 0.5f, _previewPanel.Height * 0.6f, EditedPreset, 8, 0.7f, 0, false, -90);
             }
             _previewEmitter.Update(_previewTimer.Interval);
             _previewPanel.Invalidate();

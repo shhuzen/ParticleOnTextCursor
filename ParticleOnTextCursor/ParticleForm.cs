@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -45,6 +48,7 @@ namespace ParticleOnTextCursor
         private readonly GlobalKeyboardHook _keyboardHook = new GlobalKeyboardHook();
         private readonly Timer _renderTimer = new Timer();
         private readonly Timer _statsSaveTimer = new Timer();
+        private readonly Stopwatch _frameWatch = new Stopwatch();
 
         private NotifyIcon _trayIcon;
         private ContextMenuStrip _trayMenu;
@@ -58,9 +62,21 @@ namespace ParticleOnTextCursor
         private bool _hotkeyRegistered;
         private bool _statsDirty;
         private Rectangle _activeMonitorLocalRect;
+        private Rectangle _prevDirtyRect = Rectangle.Empty;
 
-        public ParticleForm(bool openSettingsOnStart)
+        // Stress-test / benchmark mode fields
+        private readonly bool _benchmarkMode;
+        private Timer _benchEmitTimer;
+        private Stopwatch _benchWatch;
+        private int _benchPaintCount;
+        private int _benchEmitCount;
+        private double _benchCpuStartMs;
+        private long _benchPrivateStartBytes;
+        private int _benchHandlesStart;
+
+        public ParticleForm(bool openSettingsOnStart, bool benchmarkMode)
         {
+            _benchmarkMode = benchmarkMode;
             InitializeComponent();
 
             _settings = SettingsManager.Load();
@@ -75,23 +91,29 @@ namespace ParticleOnTextCursor
             StartPosition = FormStartPosition.Manual;
 
             FitToVirtualScreen();
-            SetupTrayIcon();
 
-            _keyboardHook.KeyPressed += KeyboardHook_KeyPressed;
-            _keyboardHook.Start();
+            if (!_benchmarkMode)
+            {
+                SetupTrayIcon();
+                _keyboardHook.KeyPressed += KeyboardHook_KeyPressed;
+                _keyboardHook.Start();
 
-            // Event-driven render timer: stays stopped when idle (0% CPU)
-            _renderTimer.Interval = 22;
+                _statsSaveTimer.Interval = 10000;
+                _statsSaveTimer.Tick += (s, e) => FlushStatsIfDirty();
+                _statsSaveTimer.Start();
+            }
+
+            // Event-driven ~60 FPS timer (10ms aligns with 15.6ms Windows tick): stays stopped when idle (0% CPU)
+            _renderTimer.Interval = 10;
             _renderTimer.Tick += RenderTimer_Tick;
-
-            // Save XP/stats at most every 10 seconds to avoid disk churn
-            _statsSaveTimer.Interval = 10000;
-            _statsSaveTimer.Tick += (s, e) => FlushStatsIfDirty();
-            _statsSaveTimer.Start();
 
             SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
 
-            if (openSettingsOnStart)
+            if (_benchmarkMode)
+            {
+                Shown += (s, e) => StartStressBenchmark();
+            }
+            else if (openSettingsOnStart)
             {
                 Shown += (s, e) => OpenSettings();
             }
@@ -114,15 +136,18 @@ namespace ParticleOnTextCursor
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_TOGGLE_ID)
+            if (!_benchmarkMode)
             {
-                ToggleEnabled();
-                return;
-            }
-            if (Program.ShowSettingsMessageId != 0 && m.Msg == Program.ShowSettingsMessageId)
-            {
-                OpenSettings();
-                return;
+                if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_TOGGLE_ID)
+                {
+                    ToggleEnabled();
+                    return;
+                }
+                if (Program.ShowSettingsMessageId != 0 && m.Msg == Program.ShowSettingsMessageId)
+                {
+                    OpenSettings();
+                    return;
+                }
             }
             base.WndProc(ref m);
         }
@@ -150,7 +175,91 @@ namespace ParticleOnTextCursor
         private void Form1_Load(object sender, EventArgs e)
         {
             SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
-            SyncHotkeyRegistration();
+            if (!_benchmarkMode)
+            {
+                SyncHotkeyRegistration();
+            }
+        }
+
+        private void StartStressBenchmark()
+        {
+            Process proc = Process.GetCurrentProcess();
+            proc.Refresh();
+            _benchCpuStartMs = proc.TotalProcessorTime.TotalMilliseconds;
+            _benchPrivateStartBytes = proc.PrivateMemorySize64;
+            _benchHandlesStart = proc.HandleCount;
+            _benchPaintCount = 0;
+            _benchEmitCount = 0;
+            _benchWatch = Stopwatch.StartNew();
+
+            Rectangle mon = _activeMonitorLocalRect;
+            float cx = mon.Left + mon.Width * 0.5f;
+            float cy = mon.Top + mon.Height * 0.5f;
+            EffectPreset preset = SettingsManager.GetActiveEffect(_settings);
+
+            // Simulate 20 keystrokes/sec (1200 chars/min) for 5 seconds + firework at 2.5s
+            _benchEmitTimer = new Timer { Interval = 50 };
+            _benchEmitTimer.Tick += (s, e) =>
+            {
+                if (_benchWatch.ElapsedMilliseconds >= 5000)
+                {
+                    FinishStressBenchmark();
+                    return;
+                }
+
+                _benchEmitCount++;
+                float x = cx + (float)Math.Sin(_benchEmitCount * 0.35) * 180f + _settings.OffsetX;
+                float y = cy + (float)Math.Cos(_benchEmitCount * 0.25) * 80f + _settings.OffsetY;
+                _combo.RegisterHit(x, y);
+                _emitter.Emit(x, y, preset, _settings.Density, _settings.SpeedMultiplier, _combo.Count, true, _settings.EmitDirectionDeg);
+
+                if (_benchEmitCount == 50)
+                {
+                    _emitter.EmitFireworkShow(_activeMonitorLocalRect);
+                    _levelUpBanner.Trigger(99);
+                }
+                EnsureRenderTimerRunning();
+            };
+            _benchEmitTimer.Start();
+        }
+
+        private void FinishStressBenchmark()
+        {
+            if (_benchEmitTimer != null)
+            {
+                _benchEmitTimer.Stop();
+                _benchEmitTimer.Dispose();
+                _benchEmitTimer = null;
+            }
+            _renderTimer.Stop();
+            _benchWatch.Stop();
+
+            Process proc = Process.GetCurrentProcess();
+            proc.Refresh();
+            double elapsedSec = Math.Max(0.1, _benchWatch.Elapsed.TotalSeconds);
+            double cpuDeltaMs = proc.TotalProcessorTime.TotalMilliseconds - _benchCpuStartMs;
+            double cpuPct = (cpuDeltaMs / (elapsedSec * 1000.0)) * 100.0 / Environment.ProcessorCount;
+            double fps = _benchPaintCount / elapsedSec;
+            double privBeforeMb = _benchPrivateStartBytes / (1024.0 * 1024.0);
+            double privAfterMb = proc.PrivateMemorySize64 / (1024.0 * 1024.0);
+            double wsMb = proc.WorkingSet64 / (1024.0 * 1024.0);
+            int handlesDelta = proc.HandleCount - _benchHandlesStart;
+
+            string report = string.Format(
+                "Stress Benchmark ({0:0.0}s, {1} keystrokes = {2:0} keys/sec + firework)\r\n" +
+                "FPS: {3:0.0} ({4} frames)\r\n" +
+                "CPU Time: {5:0.0} ms (~{6:0.00}% total CPU on {7} cores)\r\n" +
+                "Private RAM: {8:0.0} MB -> {9:0.0} MB (WorkingSet: {10:0.0} MB)\r\n" +
+                "Handles: {11} -> {12} (delta: {13:+0;-0;0})\r\n",
+                elapsedSec, _benchEmitCount, _benchEmitCount / elapsedSec,
+                fps, _benchPaintCount,
+                cpuDeltaMs, cpuPct, Environment.ProcessorCount,
+                privBeforeMb, privAfterMb, wsMb,
+                _benchHandlesStart, proc.HandleCount, handlesDelta);
+
+            string outPath = Path.Combine(Path.GetTempPath(), "particle_benchmark.txt");
+            File.WriteAllText(outPath, report);
+            Application.Exit();
         }
 
         private void SyncHotkeyRegistration()
@@ -220,6 +329,8 @@ namespace ParticleOnTextCursor
 
         private void SyncTrayState()
         {
+            if (_trayIcon == null) return;
+
             string hk = _settings.GlobalHotkeyEnabled ? " (Ctrl+Alt+P)" : "";
             _menuToggleEnabled.Checked = _settings.Enabled;
             _menuToggleEnabled.Text = (_settings.Enabled ? "Эффекты включены" : "Эффекты выключены") + hk;
@@ -269,7 +380,8 @@ namespace ParticleOnTextCursor
                 _emitter.Clear();
                 _combo.Reset();
                 _renderTimer.Stop();
-                Invalidate();
+                _frameWatch.Reset();
+                InvalidateDirtyRegion(Rectangle.Empty);
             }
             SettingsManager.Save(_settings);
             SyncTrayState();
@@ -295,7 +407,8 @@ namespace ParticleOnTextCursor
                         _emitter.Clear();
                         _combo.Reset();
                         _renderTimer.Stop();
-                        Invalidate();
+                        _frameWatch.Reset();
+                        InvalidateDirtyRegion(Rectangle.Empty);
                     }
                     SyncTrayState();
                 },
@@ -327,6 +440,7 @@ namespace ParticleOnTextCursor
             if (!_renderTimer.Enabled)
             {
                 SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
+                _frameWatch.Restart();
                 _renderTimer.Start();
             }
         }
@@ -356,11 +470,10 @@ namespace ParticleOnTextCursor
 
                 UpdateActiveMonitorFromPoint(screenPt);
 
-                float localX = screenPt.X - Left;
-                float localY = screenPt.Y - Top;
+                float localX = screenPt.X - Left + _settings.OffsetX;
+                float localY = screenPt.Y - Top + _settings.OffsetY;
 
-                // Update combo, records & XP
-                _combo.RegisterHit(localX, localY);
+                _combo.RegisterHit(screenPt.X - Left, screenPt.Y - Top);
                 _settings.TotalKeystrokes++;
                 if (_combo.Count > _settings.BestCombo)
                 {
@@ -384,7 +497,6 @@ namespace ParticleOnTextCursor
                 }
                 _statsDirty = true;
 
-                // Emit particles only if combo threshold is met
                 if (_combo.Count >= _settings.ComboThreshold)
                 {
                     EffectPreset active = SettingsManager.GetActiveEffect(_settings);
@@ -395,7 +507,8 @@ namespace ParticleOnTextCursor
                         _settings.Density,
                         _settings.SpeedMultiplier,
                         _settings.ComboEnabled ? _combo.Count : 0,
-                        _settings.ComboBoostParticles);
+                        _settings.ComboBoostParticles,
+                        _settings.EmitDirectionDeg);
                 }
 
                 EnsureRenderTimerRunning();
@@ -404,9 +517,15 @@ namespace ParticleOnTextCursor
 
         private void RenderTimer_Tick(object sender, EventArgs e)
         {
-            _emitter.Update(_renderTimer.Interval);
-            _levelUpBanner.Update(_renderTimer.Interval);
-            _combo.Update(_renderTimer.Interval, _settings.ComboTimeoutSeconds);
+            // Real elapsed time via Stopwatch prevents slow-motion on any FPS
+            float dtMs = _frameWatch.IsRunning ? (float)_frameWatch.Elapsed.TotalMilliseconds : 16f;
+            _frameWatch.Restart();
+            if (dtMs < 1f) dtMs = 1f;
+            if (dtMs > 64f) dtMs = 64f;
+
+            _emitter.Update(dtMs);
+            _levelUpBanner.Update(dtMs);
+            _combo.Update(dtMs, _settings.ComboTimeoutSeconds);
 
             bool hasContent = _emitter.ActiveCount > 0
                 || _levelUpBanner.IsActive
@@ -415,34 +534,85 @@ namespace ParticleOnTextCursor
             if (hasContent)
             {
                 _topMostTick++;
-                if (_topMostTick >= 45)
+                if (_topMostTick >= 60)
                 {
                     _topMostTick = 0;
                     SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
                 }
-                Invalidate();
+
+                Rectangle currRect = ComputeCurrentDirtyRect();
+                InvalidateDirtyRegion(currRect);
                 _wasDrawing = true;
             }
             else
             {
                 if (_wasDrawing)
                 {
-                    Invalidate();
+                    InvalidateDirtyRegion(Rectangle.Empty);
                     _wasDrawing = false;
                 }
-                // Stop timer completely when idle -> 0% CPU
+                _frameWatch.Reset();
                 _renderTimer.Stop();
             }
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        private Rectangle ComputeCurrentDirtyRect()
         {
-            if (!_settings.Enabled) return;
-
-            Graphics g = e.Graphics;
-            _emitter.Render(g);
+            Rectangle union = _emitter.GetBounds();
 
             if (_settings.ComboEnabled && _combo.Count >= 2)
+            {
+                Rectangle comboEst = _combo.GetEstimatedBounds(_activeMonitorLocalRect, _settings.ComboPosition, _settings.XpEnabled);
+                union = UnionNonEmpty(union, comboEst);
+                union = UnionNonEmpty(union, _combo.LastBounds);
+            }
+
+            if (_levelUpBanner.IsActive)
+            {
+                Rectangle bannerEst = _levelUpBanner.GetEstimatedBounds(_activeMonitorLocalRect);
+                union = UnionNonEmpty(union, bannerEst);
+                union = UnionNonEmpty(union, _levelUpBanner.LastBounds);
+            }
+
+            return union;
+        }
+
+        private void InvalidateDirtyRegion(Rectangle currentRect)
+        {
+            Rectangle toRedraw = UnionNonEmpty(_prevDirtyRect, currentRect);
+            if (!toRedraw.IsEmpty)
+            {
+                toRedraw.Inflate(8, 8);
+                toRedraw.Intersect(ClientRectangle);
+                if (!toRedraw.IsEmpty)
+                {
+                    Invalidate(toRedraw);
+                }
+            }
+            _prevDirtyRect = currentRect;
+        }
+
+        private static Rectangle UnionNonEmpty(Rectangle a, Rectangle b)
+        {
+            if (a.IsEmpty) return b;
+            if (b.IsEmpty) return a;
+            return Rectangle.Union(a, b);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (!_settings.Enabled && !_benchmarkMode) return;
+            if (_benchmarkMode) _benchPaintCount++;
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.HighSpeed;
+            g.CompositingQuality = CompositingQuality.HighSpeed;
+            g.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+
+            _emitter.Render(g);
+
+            if ((_settings.ComboEnabled || _benchmarkMode) && _combo.Count >= 2)
             {
                 int req = AppSettings.GetXpRequiredForLevel(_settings.Level);
                 _combo.Render(
@@ -484,15 +654,24 @@ namespace ParticleOnTextCursor
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            FlushStatsIfDirty();
+            if (!_benchmarkMode)
+            {
+                FlushStatsIfDirty();
+            }
             SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
             _renderTimer.Stop();
             _renderTimer.Dispose();
             _statsSaveTimer.Stop();
             _statsSaveTimer.Dispose();
+            if (_benchEmitTimer != null)
+            {
+                _benchEmitTimer.Stop();
+                _benchEmitTimer.Dispose();
+            }
             _keyboardHook.Dispose();
             _emitter.Dispose();
             _combo.Dispose();
+            _levelUpBanner.Dispose();
             ImageEffectCache.Clear();
 
             if (_hotkeyRegistered && IsHandleCreated)
