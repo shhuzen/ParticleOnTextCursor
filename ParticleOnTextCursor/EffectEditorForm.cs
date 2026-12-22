@@ -29,6 +29,7 @@ namespace ParticleOnTextCursor
         private readonly ParticleEmitter _previewEmitter = new ParticleEmitter();
         private readonly Timer _previewTimer = new Timer();
         private int _emitTickCounter;
+        private bool _suppressEvents;
 
         public EffectEditorForm(EffectPreset sourcePreset)
         {
@@ -239,39 +240,48 @@ namespace ParticleOnTextCursor
 
         private void LoadPresetToControls()
         {
-            _txtName.Text = EditedPreset.Name;
-            _cmbShape.SelectedIndex = Math.Max(0, Math.Min(_cmbShape.Items.Count - 1, (int)EditedPreset.Shape));
-            _txtSymbols.Text = EditedPreset.Symbols ?? "★ ✦ ⚡";
-            _txtImagePath.Text = EditedPreset.ImagePath ?? "";
-            _numImageSize.Value = ClampDecimal(EditedPreset.ImageSize > 0 ? EditedPreset.ImageSize : 48, _numImageSize.Minimum, _numImageSize.Maximum);
-
-            _numMinSize.Value = ClampDecimal(EditedPreset.MinSize, _numMinSize.Minimum, _numMinSize.Maximum);
-            _numMaxSize.Value = ClampDecimal(EditedPreset.MaxSize, _numMaxSize.Minimum, _numMaxSize.Maximum);
-            _numGravity.Value = ClampDecimal((decimal)EditedPreset.Gravity, _numGravity.Minimum, _numGravity.Maximum);
-            _numSpread.Value = ClampDecimal(EditedPreset.SpreadAngle, _numSpread.Minimum, _numSpread.Maximum);
-            _numVelocity.Value = ClampDecimal((decimal)EditedPreset.BaseVelocity, _numVelocity.Minimum, _numVelocity.Maximum);
-            _numMinLife.Value = ClampDecimal(EditedPreset.MinLifeMs, _numMinLife.Minimum, _numMinLife.Maximum);
-            _numMaxLife.Value = ClampDecimal(EditedPreset.MaxLifeMs, _numMaxLife.Minimum, _numMaxLife.Maximum);
-            _chkShrink.Checked = EditedPreset.ShrinkOverTime;
-
-            _lstColors.Items.Clear();
-            if (EditedPreset.ColorsHex != null)
+            _suppressEvents = true;
+            try
             {
-                foreach (string hex in EditedPreset.ColorsHex)
+                _txtName.Text = EditedPreset.Name;
+                _cmbShape.SelectedIndex = Math.Max(0, Math.Min(_cmbShape.Items.Count - 1, (int)EditedPreset.Shape));
+                _txtSymbols.Text = EditedPreset.Symbols ?? "★ ✦ ⚡";
+                _txtImagePath.Text = EditedPreset.ImagePath ?? "";
+                _numImageSize.Value = ClampDecimal(EditedPreset.ImageSize > 0 ? EditedPreset.ImageSize : 48, _numImageSize.Minimum, _numImageSize.Maximum);
+
+                _numMinSize.Value = ClampDecimal(EditedPreset.MinSize, _numMinSize.Minimum, _numMinSize.Maximum);
+                _numMaxSize.Value = ClampDecimal(EditedPreset.MaxSize, _numMaxSize.Minimum, _numMaxSize.Maximum);
+                _numGravity.Value = ClampDecimal((decimal)EditedPreset.Gravity, _numGravity.Minimum, _numGravity.Maximum);
+                _numSpread.Value = ClampDecimal(EditedPreset.SpreadAngle, _numSpread.Minimum, _numSpread.Maximum);
+                _numVelocity.Value = ClampDecimal((decimal)EditedPreset.BaseVelocity, _numVelocity.Minimum, _numVelocity.Maximum);
+                _numMinLife.Value = ClampDecimal(EditedPreset.MinLifeMs, _numMinLife.Minimum, _numMinLife.Maximum);
+                _numMaxLife.Value = ClampDecimal(EditedPreset.MaxLifeMs, _numMaxLife.Minimum, _numMaxLife.Maximum);
+                _chkShrink.Checked = EditedPreset.ShrinkOverTime;
+
+                _lstColors.Items.Clear();
+                if (EditedPreset.ColorsHex != null)
                 {
-                    _lstColors.Items.Add(hex);
+                    foreach (string hex in EditedPreset.ColorsHex)
+                    {
+                        _lstColors.Items.Add(hex);
+                    }
                 }
-            }
-            if (_lstColors.Items.Count == 0)
-            {
-                _lstColors.Items.Add("#00E5FF");
-            }
+                if (_lstColors.Items.Count == 0)
+                {
+                    _lstColors.Items.Add("#00E5FF");
+                }
 
-            UpdateShapeSpecificControls();
+                UpdateShapeSpecificControls();
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
         }
 
         private void SyncControlsToPreset()
         {
+            if (_suppressEvents) return;
             EditedPreset.Name = _txtName.Text.Trim();
             EditedPreset.Shape = (ParticleShape)_cmbShape.SelectedIndex;
             EditedPreset.Symbols = _txtSymbols.Text;
