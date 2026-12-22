@@ -1,22 +1,44 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace ParticleOnTextCursor
 {
     static class Program
     {
-        /// <summary>
-        /// The main entry point for the application.
-        /// </summary>
+        private static Mutex _singleInstanceMutex;
+
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new ParticleForm());
+            bool createdNew;
+            _singleInstanceMutex = new Mutex(true, @"Local\ParticleOnTextCursor_SingleInstance_Mutex", out createdNew);
+            if (!createdNew)
+            {
+                MessageBox.Show(
+                    "ParticleOnTextCursor уже запущен.\nОткройте иконку в системном трее (возле часов).",
+                    "ParticleOnTextCursor",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                bool openSettings = args != null && args.Any(a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase));
+                Application.Run(new ParticleForm(openSettings));
+            }
+            finally
+            {
+                if (_singleInstanceMutex != null)
+                {
+                    _singleInstanceMutex.ReleaseMutex();
+                    _singleInstanceMutex.Dispose();
+                }
+            }
         }
     }
 }

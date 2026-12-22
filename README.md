@@ -1,16 +1,18 @@
 # ParticleOnTextCursor
 
-## Overview
-Implement Particle effect on text cursor.
+Эффекты частиц у текстового курсора и **Combo Counter** для Windows (форк [goyusia/ParticleOnTextCursor](https://github.com/goyusia/ParticleOnTextCursor)).
 
-![Demo](https://raw.githubusercontent.com/if1live/ParticleOnTextCursor/master/document/demo.gif)
+## Возможности
+- Иконка в системном трее: включить/выключить эффекты, автозапуск с Windows, быстрый выбор эффекта, окно настроек и выход.
+- 6 встроенных эффектов (Неоновые искры, Огонь, Конфетти, Звёздная пыль, Искры-лучи, Матрица) и **конструктор своих эффектов** (форма, символы, цвета, размер, гравитация, угол разлёта, время жизни) с живым предпросмотром.
+- Настройка **густоты** (1..40 частиц за нажатие) и **скорости** (0.2x..3.0x).
+- **Combo Counter**: счётчик комбо при быстром наборе текста с прогресс-баром, сменой цвета по уровням, выбором позиции на экране и усилением частиц.
+- Прозрачный оверлей поверх всех окон (клики проходят насквозь, не мешает работе, поддерживает несколько мониторов).
 
-Similar with https://github.com/codeinthedark/editor/pull/1
+## Сборка и установка на Windows
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+Устанавливает программу в `%LOCALAPPDATA%\Programs\ParticleOnTextCursor\`, создаёт ярлык в меню «Пуск» и запускает окно настроек.
 
-## TODO
-* Quit Program (Not implemented yet. Use Ctrl-Alt-Delete)
-* Select Particle Color from text's pixel color
-
-## Special Thanks
-* Getting Caret Position Inside Any Application
-  * http://www.codeproject.com/Articles/34520/Getting-Position-Inside-Any-Appli
+История изменений: [docs/Changelog.md](docs/Changelog.md).

@@ -1,330 +1,344 @@
-﻿// http://www.codeproject.com/Articles/34520/Getting-Position-Inside-Any-Appli
-//////////////////////////////////////////////////////////////////////////
-//                                                                      //
-//  Anybody can Use, Modify, Redistribute this code freely. If this     // 
-//  module has been helpful to you then just leave a comment on Website //
-//                                                                      //
-//////////////////////////////////////////////////////////////////////////
-
-using System;
-using System.Diagnostics;
+﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading;
 using System.Windows.Forms;
-using System.Collections.Generic;
+using Microsoft.Win32;
 
 namespace ParticleOnTextCursor
 {
     public partial class ParticleForm : Form
     {
-        public ParticleForm()
-        {
-            InitializeComponent();
-            // http://stackoverflow.com/questions/4387680/transparent-background-on-winforms
-            // Transparent background on winforms?
-            this.BackColor = Color.LimeGreen;
-            this.TransparencyKey = Color.LimeGreen;
+        private const int WS_EX_TRANSPARENT = 0x20;
+        private const int WS_EX_TOOLWINDOW = 0x80;
+        private const int WS_EX_LAYERED = 0x80000;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
 
-            // http://stackoverflow.com/questions/7482922/remove-the-title-bar-in-windows-forms
-            // Remove the title bar in Windows Forms
-            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
-
-            // http://stackoverflow.com/questions/505167/how-do-i-make-a-winforms-app-go-full-screen
-            // How do I make a WinForms app go Full Screen
-            this.WindowState = FormWindowState.Maximized;
-
-
-            // Processing events from Hooks involves message queue complexities.
-            // Timer has been used just to avoid that Mouse and Keyboard hooking                           
-            // and to keep things simple. 
-            timer1.Start();
-            particleTimer.Start();
-
-#if (!DEBUG)
-            txtCaretX.Hide();
-            txtCaretY.Hide();
-            lblCurrentApp.Hide();            
-#endif
-        }
-
-        #region Data Members & Structures 
-
-        [StructLayout(LayoutKind.Sequential)]    // Required by user32.dll
-        public struct RECT
-        {
-            public uint Left;
-            public uint Top;
-            public uint Right;
-            public uint Bottom;
-        };
-
-        [StructLayout(LayoutKind.Sequential)]    // Required by user32.dll
-        public struct GUITHREADINFO
-        {
-            public uint cbSize;
-            public uint flags;
-            public IntPtr hwndActive;
-            public IntPtr hwndFocus;
-            public IntPtr hwndCapture;
-            public IntPtr hwndMenuOwner;
-            public IntPtr hwndMoveSize;
-            public IntPtr hwndCaret;
-            public RECT rcCaret;
-
-        };
-        GUITHREADINFO guiInfo;                     // To store GUI Thread Information
-        Point caretPosition;                     // To store Caret Position  
-        String prevActiveProcess = "";
-
-#endregion
-
-#region winform always on top
-
-        // http://www.c-sharpcorner.com/UploadFile/kirtan007/make-form-stay-always-on-top-of-every-window/
-        static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
-        static readonly IntPtr HWND_TOP = new IntPtr(0);
-        static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
-        const UInt32 SWP_NOSIZE = 0x0001;
-        const UInt32 SWP_NOMOVE = 0x0002;
-        const UInt32 TOPMOST_FLAGS = SWP_NOMOVE | SWP_NOSIZE;
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint TOPMOST_FLAGS = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        private readonly AppSettings _settings;
+        private readonly ParticleEmitter _emitter = new ParticleEmitter();
+        private readonly ComboTracker _combo = new ComboTracker();
+        private readonly GlobalKeyboardHook _keyboardHook = new GlobalKeyboardHook();
+        private readonly Timer _renderTimer = new Timer();
+
+        private NotifyIcon _trayIcon;
+        private ContextMenuStrip _trayMenu;
+        private ToolStripMenuItem _menuToggleEnabled;
+        private ToolStripMenuItem _menuAutoStart;
+        private ToolStripMenuItem _menuEffects;
+        private SettingsForm _settingsForm;
+        private bool _wasDrawing;
+        private int _topMostTick;
+
+        public ParticleForm(bool openSettingsOnStart)
+        {
+            InitializeComponent();
+
+            _settings = SettingsManager.Load();
+
+            Color keyColor = Color.FromArgb(255, 1, 1, 1);
+            BackColor = keyColor;
+            TransparencyKey = keyColor;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            DoubleBuffered = true;
+            StartPosition = FormStartPosition.Manual;
+
+            FitToVirtualScreen();
+            SetupTrayIcon();
+
+            _keyboardHook.KeyPressed += KeyboardHook_KeyPressed;
+            _keyboardHook.Start();
+
+            _renderTimer.Interval = 16;
+            _renderTimer.Tick += RenderTimer_Tick;
+            _renderTimer.Start();
+
+            SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
+
+            if (openSettingsOnStart)
+            {
+                Shown += (s, e) => OpenSettings();
+            }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        private void FitToVirtualScreen()
+        {
+            Rectangle vs = SystemInformation.VirtualScreen;
+            Bounds = vs;
+        }
+
+        private void SystemEvents_DisplaySettingsChanged(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            BeginInvoke((Action)FitToVirtualScreen);
+        }
 
         private void Form1_Load(object sender, EventArgs e)
         {
-            SetWindowPos(this.Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
+            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
         }
-#endregion
 
-
-#region DllImports 
-
-
-        /*- Retrieves Title Information of the specified window -*/
-        [DllImport("user32.dll")]
-        static extern int GetWindowText(int hWnd, StringBuilder text, int count);
-
-        /*- Retrieves Id of the thread that created the specified window -*/
-        [DllImport("user32.dll", SetLastError = true)]
-        static extern uint GetWindowThreadProcessId(int hWnd, out uint lpdwProcessId);
-
-        /*- Retrieves information about active window or any specific GUI thread -*/
-        [DllImport("user32.dll", EntryPoint = "GetGUIThreadInfo")]
-        public static extern bool GetGUIThreadInfo(uint tId, out GUITHREADINFO threadInfo);
-
-        /*- Retrieves Handle to the ForeGroundWindow -*/
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetForegroundWindow();
-
-        /*- Converts window specific point to screen specific -*/
-        [DllImport("user32.dll")]
-        public static extern bool ClientToScreen(IntPtr hWnd, out Point position);
-
-
-#endregion
-
-#region Particle
-        private ParticleEmitter emitter = new ParticleEmitter();
-
-        private int tickCount = 0;
-        private void RenderParticle(Graphics g)
+        private void SetupTrayIcon()
         {
-            int size = 4;
-            List<Color> colors = emitter.AvailableColors;
-            foreach(Color c in colors)
-            {
-                var allParticles = emitter.Particles;
-                var particles = allParticles.FindAll(p => p.color == c);
+            _trayMenu = new ContextMenuStrip();
 
-                Brush brush = new SolidBrush(c);
-                foreach(Particle p in particles)
+            _menuToggleEnabled = new ToolStripMenuItem("Включить эффекты");
+            _menuToggleEnabled.Click += (s, e) => ToggleEnabled();
+
+            _menuAutoStart = new ToolStripMenuItem("Запускать с Windows");
+            _menuAutoStart.Click += (s, e) =>
+            {
+                bool next = !AutoStartManager.IsEnabled();
+                AutoStartManager.SetEnabled(next);
+                SyncTrayState();
+            };
+
+            _menuEffects = new ToolStripMenuItem("Эффект");
+
+            ToolStripMenuItem menuSettings = new ToolStripMenuItem("Настройки...");
+            menuSettings.Font = new Font(menuSettings.Font, FontStyle.Bold);
+            menuSettings.Click += (s, e) => OpenSettings();
+
+            ToolStripMenuItem menuExit = new ToolStripMenuItem("Выход");
+            menuExit.Click += (s, e) => ExitApp();
+
+            _trayMenu.Items.Add(_menuToggleEnabled);
+            _trayMenu.Items.Add(_menuAutoStart);
+            _trayMenu.Items.Add(_menuEffects);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(menuSettings);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(menuExit);
+
+            _trayIcon = new NotifyIcon
+            {
+                ContextMenuStrip = _trayMenu,
+                Visible = true,
+                Text = "ParticleOnTextCursor"
+            };
+            _trayIcon.DoubleClick += (s, e) => OpenSettings();
+            _trayIcon.MouseClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Middle)
                 {
-                    g.FillRectangle(brush, p.x, p.y, size, size);
+                    ToggleEnabled();
                 }
+            };
+
+            SyncTrayState();
+        }
+
+        private void SyncTrayState()
+        {
+            _menuToggleEnabled.Checked = _settings.Enabled;
+            _menuToggleEnabled.Text = _settings.Enabled ? "Эффекты включены" : "Эффекты выключены (включить)";
+            _menuAutoStart.Checked = AutoStartManager.IsEnabled();
+
+            // Rebuild effects submenu
+            _menuEffects.DropDownItems.Clear();
+            List<EffectPreset> all = SettingsManager.GetAllEffects(_settings);
+            foreach (EffectPreset preset in all)
+            {
+                EffectPreset captured = preset;
+                ToolStripMenuItem item = new ToolStripMenuItem(preset.ToString())
+                {
+                    Checked = (preset.Id == _settings.ActiveEffectId)
+                };
+                item.Click += (s, e) =>
+                {
+                    _settings.ActiveEffectId = captured.Id;
+                    SettingsManager.Save(_settings);
+                    SyncTrayState();
+                };
+                _menuEffects.DropDownItems.Add(item);
             }
 
-#if DEBUG
-            // for tick debuggging
-            tickCount = (tickCount + 1) % 100;
-            Pen myPen = new Pen(Color.DeepSkyBlue);
-            myPen.Width = 5;
-            g.DrawLine(myPen, 1, 1, tickCount, 1);
-#endif
-        }
-
-#endregion
-
-
-#region Event Handlers 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            RenderParticle(g);
-        }
-
-        private void particleTimer_Tick(object sender, EventArgs e)
-        {
-            emitter.Update(particleTimer.Interval);
-            Invalidate();
-        }
-
-        private void timer1_Tick(object sender, EventArgs e)
-        {
-            // If Tooltip window is active window (Suppose user clicks on the Tooltip Window)
-            if (GetForegroundWindow() == this.Handle)
+            Icon oldIcon = _trayIcon.Icon;
+            _trayIcon.Icon = TrayIconHelper.CreateTrayIcon(_settings.Enabled);
+            if (oldIcon != null)
             {
-                // then do no processing
+                oldIcon.Dispose();
+            }
+
+            EffectPreset active = SettingsManager.GetActiveEffect(_settings);
+            string tooltip = string.Format("ParticleOnTextCursor ({0}) - {1}",
+                _settings.Enabled ? "Вкл" : "Выкл",
+                active.Name);
+            if (tooltip.Length > 63)
+            {
+                tooltip = tooltip.Substring(0, 63);
+            }
+            _trayIcon.Text = tooltip;
+        }
+
+        private void ToggleEnabled()
+        {
+            _settings.Enabled = !_settings.Enabled;
+            if (!_settings.Enabled)
+            {
+                _emitter.Clear();
+                _combo.Reset();
+                Invalidate();
+            }
+            SettingsManager.Save(_settings);
+            SyncTrayState();
+        }
+
+        public void OpenSettings()
+        {
+            if (_settingsForm != null && !_settingsForm.IsDisposed)
+            {
+                _settingsForm.WindowState = FormWindowState.Normal;
+                _settingsForm.BringToFront();
+                _settingsForm.Activate();
                 return;
             }
 
-            // Get Current active Process
-            string activeProcess = GetActiveProcess();
-
-            // If window explorer is active window (eg. user has opened any drive)
-            // Or for any failure when activeProcess is nothing               
-            if ((activeProcess.ToLower().Contains("explorer") | (activeProcess == string.Empty)))
+            _settingsForm = new SettingsForm(_settings, () =>
             {
-                // Dissappear Tooltip
-                this.Visible = false;
-            }
-            else
-            {
-                Point prevCaretPosition = new Point(caretPosition.X, caretPosition.Y);
-
-                // Otherwise Calculate Caret position
-                EvaluateCaretPosition();
-
-                bool isParticleRequired = IsParticleRequired(prevActiveProcess, activeProcess, prevCaretPosition, caretPosition);
-                if (isParticleRequired)
+                if (!_settings.Enabled)
                 {
-                    // Adjust ToolTip according to the Caret
-                    // 커서 위치에 맞춰서 창을 이동시킬 필요는 없을듯
-                    //AdjustUI();
-                    emitter.Emit(caretPosition.X - 25, caretPosition.Y - 35);
+                    _emitter.Clear();
+                    _combo.Reset();
+                    Invalidate();
+                }
+                SyncTrayState();
+            });
+            _settingsForm.Show();
+            _settingsForm.BringToFront();
+            _settingsForm.Activate();
+        }
+
+        private void KeyboardHook_KeyPressed(Keys key)
+        {
+            if (!_settings.Enabled || IsDisposed || !IsHandleCreated) return;
+
+            BeginInvoke((Action)(() =>
+            {
+                if (!_settings.Enabled) return;
+
+                Point screenPt;
+                if (!CaretLocator.TryGetCaretScreenPoint(_settings.FallbackToMouseCursor, out screenPt))
+                {
+                    return;
                 }
 
-                // Display current active Process on Tooltip
-                lblCurrentApp.Text = activeProcess;
-                this.Visible = true;
-            }
+                float localX = screenPt.X - Left;
+                float localY = screenPt.Y - Top;
 
-            // 기존에 활성화되어있던 프로세스 이름 저장해두기
-            // 창이 바뀌는 경우는 파티클 효과 무시하려고
-            prevActiveProcess = activeProcess;
+                if (_settings.ComboEnabled)
+                {
+                    _combo.RegisterHit(localX, localY);
+                }
+
+                EffectPreset active = SettingsManager.GetActiveEffect(_settings);
+                _emitter.Emit(
+                    localX,
+                    localY,
+                    active,
+                    _settings.Density,
+                    _settings.SpeedMultiplier,
+                    _settings.ComboEnabled ? _combo.Count : 0,
+                    _settings.ComboBoostParticles);
+            }));
         }
-#endregion
 
-#region Methods 
-
-        private bool IsParticleRequired(String prevActiveProcess, String currActiveProcess, Point prevCaretPosition, Point currCaretPosition)
+        private void RenderTimer_Tick(object sender, EventArgs e)
         {
-            if ((currActiveProcess.ToLower().Contains("explorer") | (currActiveProcess == string.Empty)))
+            _emitter.Update(_renderTimer.Interval);
+            if (_settings.ComboEnabled)
             {
-                return false;
+                _combo.Update(_renderTimer.Interval, _settings.ComboTimeoutSeconds);
             }
-#if DEBUG
-            if (currActiveProcess == "devenv")
+            else if (_combo.IsActive)
             {
-                // skip visual studio
-                return false;
+                _combo.Reset();
             }
-#endif
-            if (prevActiveProcess != currActiveProcess)
+
+            bool hasContent = _emitter.ActiveCount > 0 || (_settings.ComboEnabled && _combo.Count >= 2);
+            if (hasContent)
             {
-                return false;
+                _topMostTick++;
+                if (_topMostTick >= 30)
+                {
+                    _topMostTick = 0;
+                    SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
+                }
+                Invalidate();
+                _wasDrawing = true;
             }
-            if (prevCaretPosition == currCaretPosition)
+            else if (_wasDrawing)
             {
-                return false;
+                // Clear last frame once
+                Invalidate();
+                _wasDrawing = false;
             }
-            return true;
         }
 
-        /// <summary>
-        /// This function will adjust Tooltip position and
-        /// will keep it always inside the screen area.
-        /// </summary>
-        private void AdjustUI()
+        protected override void OnPaint(PaintEventArgs e)
         {
-            // Get Current Screen Resolution
-            Rectangle workingArea = SystemInformation.WorkingArea;
+            if (!_settings.Enabled) return;
 
-            // If current caret position throws Tooltip outside of screen area
-            // then do some UI adjustment.
-            if (caretPosition.X + this.Width > workingArea.Width)
+            Graphics g = e.Graphics;
+            _emitter.Render(g);
+            if (_settings.ComboEnabled && _combo.Count >= 2)
             {
-                caretPosition.X = caretPosition.X - this.Width - 50;
+                _combo.Render(g, ClientRectangle, _settings.ComboPosition, _settings.ComboTimeoutSeconds);
             }
+        }
 
-            if (caretPosition.Y + this.Height > workingArea.Height)
+        private void ExitApp()
+        {
+            _renderTimer.Stop();
+            _keyboardHook.Stop();
+            if (_trayIcon != null)
             {
-                caretPosition.Y = caretPosition.Y - this.Height - 50;
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
             }
-
-            this.Left = caretPosition.X;
-            this.Top = caretPosition.Y;
+            Application.Exit();
         }
 
-        /// <summary>
-        /// Evaluates Cursor Position with respect to client screen.
-        /// </summary>
-        private void EvaluateCaretPosition()
+        protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            caretPosition = new Point();
-
-            // Fetch GUITHREADINFO
-            GetCaretPosition();
-
-            caretPosition.X = (int)guiInfo.rcCaret.Left + 25;
-            caretPosition.Y = (int)guiInfo.rcCaret.Bottom + 25;
-
-            ClientToScreen(guiInfo.hwndCaret, out caretPosition);
-
-            txtCaretX.Text = (caretPosition.X).ToString();
-            txtCaretY.Text = caretPosition.Y.ToString();
-
-        }
-
-        /// <summary>
-        /// Get the caret position
-        /// </summary>
-        public void GetCaretPosition()
-        {
-            guiInfo = new GUITHREADINFO();
-            guiInfo.cbSize = (uint)Marshal.SizeOf(guiInfo);
-
-            // Get GuiThreadInfo into guiInfo
-            GetGUIThreadInfo(0, out guiInfo);
-        }
-
-        /// <summary>
-        /// Retrieves name of active Process.
-        /// </summary>
-        /// <returns>Active Process Name</returns>
-        private string GetActiveProcess()
-        {
-            const int nChars = 256;
-            int handle = 0;
-            StringBuilder Buff = new StringBuilder(nChars);
-            handle = (int)GetForegroundWindow();
-
-            // If Active window has some title info
-            if (GetWindowText(handle, Buff, nChars) > 0)
+            SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+            _renderTimer.Stop();
+            _renderTimer.Dispose();
+            _keyboardHook.Dispose();
+            if (_trayIcon != null)
             {
-                uint lpdwProcessId;
-                uint dwCaretID = GetWindowThreadProcessId(handle, out lpdwProcessId);
-                uint dwCurrentID = (uint)Thread.CurrentThread.ManagedThreadId;
-                return Process.GetProcessById((int)lpdwProcessId).ProcessName;
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
             }
-            // Otherwise either error or non client region
-            return String.Empty;
+            base.OnFormClosing(e);
         }
-
-#endregion
     }
 }
