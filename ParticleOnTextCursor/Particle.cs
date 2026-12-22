@@ -58,7 +58,7 @@ namespace ParticleOnTextCursor
             }
         }
 
-        public void Render(Graphics g, Rectangle clientBounds)
+        public void Render(Graphics g, Rectangle monitorBounds)
         {
             if (_remainingMs <= 0f) return;
 
@@ -73,10 +73,10 @@ namespace ParticleOnTextCursor
                 float boxW = Math.Max(sTitle.Width, sSub.Width) + 44f;
                 float boxH = sTitle.Height + sSub.Height + 22f;
 
-                float x = (clientBounds.Width - boxW) * 0.5f;
+                float x = monitorBounds.Left + (monitorBounds.Width - boxW) * 0.5f;
                 float progress = 1.0f - (_remainingMs / DurationMs);
                 float yOffset = progress < 0.12f ? (1.0f - progress / 0.12f) * -20f : 0f;
-                float y = 44f + yOffset;
+                float y = monitorBounds.Top + 36f + yOffset;
 
                 using (SolidBrush bg = new SolidBrush(Color.FromArgb(255, 22, 26, 40)))
                 using (Pen border = new Pen(Color.FromArgb(255, 255, 215, 64), 3f))
@@ -213,7 +213,7 @@ namespace ParticleOnTextCursor
             }
         }
 
-        public void EmitFireworkShow(Rectangle bounds)
+        public void EmitFireworkShow(Rectangle monitorBounds)
         {
             Color[] palette = new[]
             {
@@ -226,13 +226,13 @@ namespace ParticleOnTextCursor
             };
 
             int bursts = 4;
-            int w = Math.Max(400, bounds.Width);
-            int h = Math.Max(300, bounds.Height);
+            int w = Math.Max(400, monitorBounds.Width);
+            int h = Math.Max(300, monitorBounds.Height);
 
             for (int b = 0; b < bursts; b++)
             {
-                float cx = w * (0.2f + 0.6f * (float)_random.NextDouble());
-                float cy = h * (0.18f + 0.35f * (float)_random.NextDouble());
+                float cx = monitorBounds.Left + w * (0.2f + 0.6f * (float)_random.NextDouble());
+                float cy = monitorBounds.Top + h * (0.18f + 0.35f * (float)_random.NextDouble());
                 Color c1 = palette[_random.Next(palette.Length)];
                 Color c2 = palette[_random.Next(palette.Length)];
 
@@ -502,7 +502,7 @@ namespace ParticleOnTextCursor
             }
         }
 
-        public void Render(Graphics g, Rectangle clientBounds, ComboPosition position, float timeoutSeconds, bool showXp, int level, int currentXp, int xpRequired)
+        public void Render(Graphics g, Rectangle monitorBounds, ComboPosition position, float timeoutSeconds, bool showXp, int level, int currentXp, int xpRequired)
         {
             if (Count < 2) return;
 
@@ -527,36 +527,36 @@ namespace ParticleOnTextCursor
 
             float x;
             float y;
-            const float margin = 28f;
+            const float margin = 24f;
 
             switch (position)
             {
                 case ComboPosition.TopRight:
-                    x = clientBounds.Width - boxW - margin;
-                    y = margin;
+                    x = monitorBounds.Right - boxW - margin;
+                    y = monitorBounds.Top + margin;
                     break;
                 case ComboPosition.BottomRight:
-                    x = clientBounds.Width - boxW - margin;
-                    y = clientBounds.Height - boxH - margin - 40f;
+                    x = monitorBounds.Right - boxW - margin;
+                    y = monitorBounds.Bottom - boxH - margin;
                     break;
                 case ComboPosition.TopLeft:
-                    x = margin;
-                    y = margin;
+                    x = monitorBounds.Left + margin;
+                    y = monitorBounds.Top + margin;
                     break;
                 case ComboPosition.BottomLeft:
-                    x = margin;
-                    y = clientBounds.Height - boxH - margin - 40f;
+                    x = monitorBounds.Left + margin;
+                    y = monitorBounds.Bottom - boxH - margin;
                     break;
                 default:
                     x = LastLocalX + 18f;
                     y = LastLocalY - boxH - 12f;
-                    if (x + boxW > clientBounds.Width - 10f) x = LastLocalX - boxW - 18f;
-                    if (y < 10f) y = LastLocalY + 22f;
+                    if (x + boxW > monitorBounds.Right - 10f) x = LastLocalX - boxW - 18f;
+                    if (y < monitorBounds.Top + 10f) y = LastLocalY + 22f;
                     break;
             }
 
-            x = Math.Max(8f, Math.Min(clientBounds.Width - boxW - 8f, x));
-            y = Math.Max(8f, Math.Min(clientBounds.Height - boxH - 8f, y));
+            x = Math.Max(monitorBounds.Left + 8f, Math.Min(monitorBounds.Right - boxW - 8f, x));
+            y = Math.Max(monitorBounds.Top + 8f, Math.Min(monitorBounds.Bottom - boxH - 8f, y));
 
             using (Pen borderPen = new Pen(accent, 2f))
             using (SolidBrush accentBrush = new SolidBrush(accent))

@@ -57,6 +57,7 @@ namespace ParticleOnTextCursor
         private int _topMostTick;
         private bool _hotkeyRegistered;
         private bool _statsDirty;
+        private Rectangle _activeMonitorLocalRect;
 
         public ParticleForm(bool openSettingsOnStart)
         {
@@ -130,6 +131,14 @@ namespace ParticleOnTextCursor
         {
             Rectangle vs = SystemInformation.VirtualScreen;
             Bounds = vs;
+            UpdateActiveMonitorFromPoint(Cursor.Position);
+        }
+
+        private void UpdateActiveMonitorFromPoint(Point screenPt)
+        {
+            Screen scr = Screen.FromPoint(screenPt);
+            Rectangle wa = scr.WorkingArea;
+            _activeMonitorLocalRect = new Rectangle(wa.Left - Left, wa.Top - Top, wa.Width, wa.Height);
         }
 
         private void SystemEvents_DisplaySettingsChanged(object sender, EventArgs e)
@@ -299,7 +308,16 @@ namespace ParticleOnTextCursor
 
         private void TriggerTestFirework()
         {
-            _emitter.EmitFireworkShow(ClientRectangle);
+            if (_settingsForm != null && !_settingsForm.IsDisposed)
+            {
+                Point center = new Point(_settingsForm.Left + _settingsForm.Width / 2, _settingsForm.Top + _settingsForm.Height / 2);
+                UpdateActiveMonitorFromPoint(center);
+            }
+            else
+            {
+                UpdateActiveMonitorFromPoint(Cursor.Position);
+            }
+            _emitter.EmitFireworkShow(_activeMonitorLocalRect);
             _levelUpBanner.Trigger(_settings.Level);
             EnsureRenderTimerRunning();
         }
@@ -336,6 +354,8 @@ namespace ParticleOnTextCursor
                     return;
                 }
 
+                UpdateActiveMonitorFromPoint(screenPt);
+
                 float localX = screenPt.X - Left;
                 float localY = screenPt.Y - Top;
 
@@ -357,7 +377,7 @@ namespace ParticleOnTextCursor
                         _settings.Level++;
                         if (_settings.FireworkOnLevelUp)
                         {
-                            _emitter.EmitFireworkShow(ClientRectangle);
+                            _emitter.EmitFireworkShow(_activeMonitorLocalRect);
                             _levelUpBanner.Trigger(_settings.Level);
                         }
                     }
@@ -427,7 +447,7 @@ namespace ParticleOnTextCursor
                 int req = AppSettings.GetXpRequiredForLevel(_settings.Level);
                 _combo.Render(
                     g,
-                    ClientRectangle,
+                    _activeMonitorLocalRect,
                     _settings.ComboPosition,
                     _settings.ComboTimeoutSeconds,
                     _settings.XpEnabled,
@@ -438,7 +458,7 @@ namespace ParticleOnTextCursor
 
             if (_levelUpBanner.IsActive)
             {
-                _levelUpBanner.Render(g, ClientRectangle);
+                _levelUpBanner.Render(g, _activeMonitorLocalRect);
             }
         }
 
