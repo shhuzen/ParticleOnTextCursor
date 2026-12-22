@@ -14,6 +14,12 @@ namespace ParticleOnTextCursor
         private const int WS_EX_LAYERED = 0x80000;
         private const int WS_EX_NOACTIVATE = 0x08000000;
 
+        private const int WM_HOTKEY = 0x0312;
+        private const int HOTKEY_TOGGLE_ID = 0x4711;
+        private const uint MOD_ALT = 0x0001;
+        private const uint MOD_CONTROL = 0x0002;
+        private const uint MOD_NOREPEAT = 0x4000;
+
         private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
@@ -24,11 +30,21 @@ namespace ParticleOnTextCursor
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
         private readonly AppSettings _settings;
         private readonly ParticleEmitter _emitter = new ParticleEmitter();
         private readonly ComboTracker _combo = new ComboTracker();
+        private readonly LevelUpBanner _levelUpBanner = new LevelUpBanner();
         private readonly GlobalKeyboardHook _keyboardHook = new GlobalKeyboardHook();
         private readonly Timer _renderTimer = new Timer();
+        private readonly Timer _statsSaveTimer = new Timer();
 
         private NotifyIcon _trayIcon;
         private ContextMenuStrip _trayMenu;
@@ -36,8 +52,11 @@ namespace ParticleOnTextCursor
         private ToolStripMenuItem _menuAutoStart;
         private ToolStripMenuItem _menuEffects;
         private SettingsForm _settingsForm;
+
         private bool _wasDrawing;
         private int _topMostTick;
+        private bool _hotkeyRegistered;
+        private bool _statsDirty;
 
         public ParticleForm(bool openSettingsOnStart)
         {
@@ -60,9 +79,14 @@ namespace ParticleOnTextCursor
             _keyboardHook.KeyPressed += KeyboardHook_KeyPressed;
             _keyboardHook.Start();
 
-            _renderTimer.Interval = 16;
+            // Event-driven render timer: stays stopped when idle (0% CPU)
+            _renderTimer.Interval = 22;
             _renderTimer.Tick += RenderTimer_Tick;
-            _renderTimer.Start();
+
+            // Save XP/stats at most every 10 seconds to avoid disk churn
+            _statsSaveTimer.Interval = 10000;
+            _statsSaveTimer.Tick += (s, e) => FlushStatsIfDirty();
+            _statsSaveTimer.Start();
 
             SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
 
@@ -87,6 +111,21 @@ namespace ParticleOnTextCursor
             get { return true; }
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_TOGGLE_ID)
+            {
+                ToggleEnabled();
+                return;
+            }
+            if (Program.ShowSettingsMessageId != 0 && m.Msg == Program.ShowSettingsMessageId)
+            {
+                OpenSettings();
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
         private void FitToVirtualScreen()
         {
             Rectangle vs = SystemInformation.VirtualScreen;
@@ -102,13 +141,29 @@ namespace ParticleOnTextCursor
         private void Form1_Load(object sender, EventArgs e)
         {
             SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
+            SyncHotkeyRegistration();
+        }
+
+        private void SyncHotkeyRegistration()
+        {
+            if (!IsHandleCreated) return;
+
+            if (_settings.GlobalHotkeyEnabled && !_hotkeyRegistered)
+            {
+                _hotkeyRegistered = RegisterHotKey(Handle, HOTKEY_TOGGLE_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.P);
+            }
+            else if (!_settings.GlobalHotkeyEnabled && _hotkeyRegistered)
+            {
+                UnregisterHotKey(Handle, HOTKEY_TOGGLE_ID);
+                _hotkeyRegistered = false;
+            }
         }
 
         private void SetupTrayIcon()
         {
             _trayMenu = new ContextMenuStrip();
 
-            _menuToggleEnabled = new ToolStripMenuItem("Включить эффекты");
+            _menuToggleEnabled = new ToolStripMenuItem("Включить эффекты (Ctrl+Alt+P)");
             _menuToggleEnabled.Click += (s, e) => ToggleEnabled();
 
             _menuAutoStart = new ToolStripMenuItem("Запускать с Windows");
@@ -156,11 +211,11 @@ namespace ParticleOnTextCursor
 
         private void SyncTrayState()
         {
+            string hk = _settings.GlobalHotkeyEnabled ? " (Ctrl+Alt+P)" : "";
             _menuToggleEnabled.Checked = _settings.Enabled;
-            _menuToggleEnabled.Text = _settings.Enabled ? "Эффекты включены" : "Эффекты выключены (включить)";
+            _menuToggleEnabled.Text = (_settings.Enabled ? "Эффекты включены" : "Эффекты выключены") + hk;
             _menuAutoStart.Checked = AutoStartManager.IsEnabled();
 
-            // Rebuild effects submenu
             _menuEffects.DropDownItems.Clear();
             List<EffectPreset> all = SettingsManager.GetAllEffects(_settings);
             foreach (EffectPreset preset in all)
@@ -204,6 +259,7 @@ namespace ParticleOnTextCursor
             {
                 _emitter.Clear();
                 _combo.Reset();
+                _renderTimer.Stop();
                 Invalidate();
             }
             SettingsManager.Save(_settings);
@@ -220,19 +276,50 @@ namespace ParticleOnTextCursor
                 return;
             }
 
-            _settingsForm = new SettingsForm(_settings, () =>
-            {
-                if (!_settings.Enabled)
+            _settingsForm = new SettingsForm(
+                _settings,
+                () =>
                 {
-                    _emitter.Clear();
-                    _combo.Reset();
-                    Invalidate();
-                }
-                SyncTrayState();
-            });
+                    SyncHotkeyRegistration();
+                    if (!_settings.Enabled)
+                    {
+                        _emitter.Clear();
+                        _combo.Reset();
+                        _renderTimer.Stop();
+                        Invalidate();
+                    }
+                    SyncTrayState();
+                },
+                TriggerTestFirework);
+
             _settingsForm.Show();
             _settingsForm.BringToFront();
             _settingsForm.Activate();
+        }
+
+        private void TriggerTestFirework()
+        {
+            _emitter.EmitFireworkShow(ClientRectangle);
+            _levelUpBanner.Trigger(_settings.Level);
+            EnsureRenderTimerRunning();
+        }
+
+        private void EnsureRenderTimerRunning()
+        {
+            if (!_renderTimer.Enabled)
+            {
+                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
+                _renderTimer.Start();
+            }
+        }
+
+        private void FlushStatsIfDirty()
+        {
+            if (_statsDirty)
+            {
+                _statsDirty = false;
+                SettingsManager.Save(_settings);
+            }
         }
 
         private void KeyboardHook_KeyPressed(Keys key)
@@ -252,40 +339,63 @@ namespace ParticleOnTextCursor
                 float localX = screenPt.X - Left;
                 float localY = screenPt.Y - Top;
 
-                if (_settings.ComboEnabled)
+                // Update combo, records & XP
+                _combo.RegisterHit(localX, localY);
+                _settings.TotalKeystrokes++;
+                if (_combo.Count > _settings.BestCombo)
                 {
-                    _combo.RegisterHit(localX, localY);
+                    _settings.BestCombo = _combo.Count;
                 }
 
-                EffectPreset active = SettingsManager.GetActiveEffect(_settings);
-                _emitter.Emit(
-                    localX,
-                    localY,
-                    active,
-                    _settings.Density,
-                    _settings.SpeedMultiplier,
-                    _settings.ComboEnabled ? _combo.Count : 0,
-                    _settings.ComboBoostParticles);
+                if (_settings.XpEnabled)
+                {
+                    _settings.CurrentXp++;
+                    int req = AppSettings.GetXpRequiredForLevel(_settings.Level);
+                    if (_settings.CurrentXp >= req)
+                    {
+                        _settings.CurrentXp -= req;
+                        _settings.Level++;
+                        if (_settings.FireworkOnLevelUp)
+                        {
+                            _emitter.EmitFireworkShow(ClientRectangle);
+                            _levelUpBanner.Trigger(_settings.Level);
+                        }
+                    }
+                }
+                _statsDirty = true;
+
+                // Emit particles only if combo threshold is met
+                if (_combo.Count >= _settings.ComboThreshold)
+                {
+                    EffectPreset active = SettingsManager.GetActiveEffect(_settings);
+                    _emitter.Emit(
+                        localX,
+                        localY,
+                        active,
+                        _settings.Density,
+                        _settings.SpeedMultiplier,
+                        _settings.ComboEnabled ? _combo.Count : 0,
+                        _settings.ComboBoostParticles);
+                }
+
+                EnsureRenderTimerRunning();
             }));
         }
 
         private void RenderTimer_Tick(object sender, EventArgs e)
         {
             _emitter.Update(_renderTimer.Interval);
-            if (_settings.ComboEnabled)
-            {
-                _combo.Update(_renderTimer.Interval, _settings.ComboTimeoutSeconds);
-            }
-            else if (_combo.IsActive)
-            {
-                _combo.Reset();
-            }
+            _levelUpBanner.Update(_renderTimer.Interval);
+            _combo.Update(_renderTimer.Interval, _settings.ComboTimeoutSeconds);
 
-            bool hasContent = _emitter.ActiveCount > 0 || (_settings.ComboEnabled && _combo.Count >= 2);
+            bool hasContent = _emitter.ActiveCount > 0
+                || _levelUpBanner.IsActive
+                || (_settings.ComboEnabled && _combo.Count >= 2);
+
             if (hasContent)
             {
                 _topMostTick++;
-                if (_topMostTick >= 30)
+                if (_topMostTick >= 45)
                 {
                     _topMostTick = 0;
                     SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, TOPMOST_FLAGS);
@@ -293,11 +403,15 @@ namespace ParticleOnTextCursor
                 Invalidate();
                 _wasDrawing = true;
             }
-            else if (_wasDrawing)
+            else
             {
-                // Clear last frame once
-                Invalidate();
-                _wasDrawing = false;
+                if (_wasDrawing)
+                {
+                    Invalidate();
+                    _wasDrawing = false;
+                }
+                // Stop timer completely when idle -> 0% CPU
+                _renderTimer.Stop();
             }
         }
 
@@ -307,16 +421,38 @@ namespace ParticleOnTextCursor
 
             Graphics g = e.Graphics;
             _emitter.Render(g);
+
             if (_settings.ComboEnabled && _combo.Count >= 2)
             {
-                _combo.Render(g, ClientRectangle, _settings.ComboPosition, _settings.ComboTimeoutSeconds);
+                int req = AppSettings.GetXpRequiredForLevel(_settings.Level);
+                _combo.Render(
+                    g,
+                    ClientRectangle,
+                    _settings.ComboPosition,
+                    _settings.ComboTimeoutSeconds,
+                    _settings.XpEnabled,
+                    _settings.Level,
+                    _settings.CurrentXp,
+                    req);
+            }
+
+            if (_levelUpBanner.IsActive)
+            {
+                _levelUpBanner.Render(g, ClientRectangle);
             }
         }
 
         private void ExitApp()
         {
+            FlushStatsIfDirty();
             _renderTimer.Stop();
+            _statsSaveTimer.Stop();
             _keyboardHook.Stop();
+            if (_hotkeyRegistered && IsHandleCreated)
+            {
+                UnregisterHotKey(Handle, HOTKEY_TOGGLE_ID);
+                _hotkeyRegistered = false;
+            }
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
@@ -328,10 +464,22 @@ namespace ParticleOnTextCursor
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            FlushStatsIfDirty();
             SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
             _renderTimer.Stop();
             _renderTimer.Dispose();
+            _statsSaveTimer.Stop();
+            _statsSaveTimer.Dispose();
             _keyboardHook.Dispose();
+            _emitter.Dispose();
+            _combo.Dispose();
+            ImageEffectCache.Clear();
+
+            if (_hotkeyRegistered && IsHandleCreated)
+            {
+                UnregisterHotKey(Handle, HOTKEY_TOGGLE_ID);
+                _hotkeyRegistered = false;
+            }
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;

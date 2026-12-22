@@ -12,6 +12,9 @@ namespace ParticleOnTextCursor
         private TextBox _txtName;
         private ComboBox _cmbShape;
         private TextBox _txtSymbols;
+        private TextBox _txtImagePath;
+        private Button _btnBrowseImage;
+        private NumericUpDown _numImageSize;
         private ListBox _lstColors;
         private NumericUpDown _numMinSize;
         private NumericUpDown _numMaxSize;
@@ -39,7 +42,7 @@ namespace ParticleOnTextCursor
             BuildUi();
             LoadPresetToControls();
 
-            _previewTimer.Interval = 20;
+            _previewTimer.Interval = 22;
             _previewTimer.Tick += PreviewTimer_Tick;
             _previewTimer.Start();
         }
@@ -51,23 +54,22 @@ namespace ParticleOnTextCursor
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(560, 495);
+            ClientSize = new Size(575, 560);
             Font = new Font("Segoe UI", 9F);
 
             int leftLabel = 16;
-            int leftInput = 155;
+            int leftInput = 165;
             int y = 16;
 
             Controls.Add(new Label { Text = "Название эффекта:", Location = new Point(leftLabel, y + 3), AutoSize = true });
             _txtName = new TextBox { Location = new Point(leftInput, y), Width = 200 };
             Controls.Add(_txtName);
 
-            // Preview box on the right
-            Controls.Add(new Label { Text = "Предпросмотр:", Location = new Point(372, 16), AutoSize = true });
+            Controls.Add(new Label { Text = "Предпросмотр:", Location = new Point(382, 16), AutoSize = true });
             _previewPanel = new DoubleBufferedPanel
             {
-                Location = new Point(372, 38),
-                Size = new Size(172, 172),
+                Location = new Point(382, 38),
+                Size = new Size(176, 176),
                 BackColor = Color.FromArgb(255, 18, 22, 32),
                 BorderStyle = BorderStyle.FixedSingle
             };
@@ -89,11 +91,12 @@ namespace ParticleOnTextCursor
                 "Звезда",
                 "Искра-луч",
                 "Кольцо",
-                "Свои символы / текст"
+                "Свои символы / текст",
+                "Своя картинка / GIF"
             });
             _cmbShape.SelectedIndexChanged += (s, e) =>
             {
-                _txtSymbols.Enabled = (_cmbShape.SelectedIndex == (int)ParticleShape.TextSymbol);
+                UpdateShapeSpecificControls();
                 SyncControlsToPreset();
             };
             Controls.Add(_cmbShape);
@@ -104,8 +107,22 @@ namespace ParticleOnTextCursor
             _txtSymbols.TextChanged += (s, e) => SyncControlsToPreset();
             Controls.Add(_txtSymbols);
 
+            y += 32;
+            Controls.Add(new Label { Text = "Файл GIF / PNG:", Location = new Point(leftLabel, y + 3), AutoSize = true });
+            _txtImagePath = new TextBox { Location = new Point(leftInput, y), Width = 148, ReadOnly = true };
+            _btnBrowseImage = new Button { Text = "...", Location = new Point(leftInput + 154, y - 1), Size = new Size(46, 24) };
+            _btnBrowseImage.Click += BtnBrowseImage_Click;
+            Controls.Add(_txtImagePath);
+            Controls.Add(_btnBrowseImage);
+
+            y += 32;
+            Controls.Add(new Label { Text = "Размер GIF / PNG (px):", Location = new Point(leftLabel, y + 3), AutoSize = true });
+            _numImageSize = new NumericUpDown { Location = new Point(leftInput, y), Width = 85, Minimum = 16, Maximum = 160, Increment = 4 };
+            _numImageSize.ValueChanged += (s, e) => SyncControlsToPreset();
+            Controls.Add(_numImageSize);
+
             y += 34;
-            Controls.Add(new Label { Text = "Размер (px) от / до:", Location = new Point(leftLabel, y + 3), AutoSize = true });
+            Controls.Add(new Label { Text = "Размер частиц от / до:", Location = new Point(leftLabel, y + 3), AutoSize = true });
             _numMinSize = new NumericUpDown { Location = new Point(leftInput, y), Width = 75, Minimum = 2, Maximum = 40 };
             _numMaxSize = new NumericUpDown { Location = new Point(leftInput + 90, y), Width = 75, Minimum = 2, Maximum = 50 };
             _numMinSize.ValueChanged += (s, e) => SyncControlsToPreset();
@@ -150,35 +167,33 @@ namespace ParticleOnTextCursor
             _chkShrink.CheckedChanged += (s, e) => SyncControlsToPreset();
             Controls.Add(_chkShrink);
 
-            // Colors list
-            y += 30;
+            y += 28;
             Controls.Add(new Label { Text = "Палитра цветов:", Location = new Point(leftLabel, y), AutoSize = true });
             y += 22;
 
             _lstColors = new ListBox
             {
                 Location = new Point(leftLabel, y),
-                Size = new Size(340, 108),
+                Size = new Size(348, 108),
                 DrawMode = DrawMode.OwnerDrawFixed,
                 ItemHeight = 22
             };
             _lstColors.DrawItem += LstColors_DrawItem;
             Controls.Add(_lstColors);
 
-            Button btnAddColor = new Button { Text = "+ Добавить цвет", Location = new Point(372, y), Size = new Size(172, 32) };
+            Button btnAddColor = new Button { Text = "+ Добавить цвет", Location = new Point(382, y), Size = new Size(176, 32) };
             btnAddColor.Click += BtnAddColor_Click;
             Controls.Add(btnAddColor);
 
-            Button btnRemoveColor = new Button { Text = "Удалить цвет", Location = new Point(372, y + 40), Size = new Size(172, 32) };
+            Button btnRemoveColor = new Button { Text = "Удалить цвет", Location = new Point(382, y + 40), Size = new Size(176, 32) };
             btnRemoveColor.Click += BtnRemoveColor_Click;
             Controls.Add(btnRemoveColor);
 
-            // Bottom buttons
             Button btnOk = new Button
             {
                 Text = "Сохранить эффект",
-                Location = new Point(316, 448),
-                Size = new Size(130, 32),
+                Location = new Point(328, 514),
+                Size = new Size(134, 32),
                 DialogResult = DialogResult.OK
             };
             btnOk.Click += (s, e) =>
@@ -189,13 +204,19 @@ namespace ParticleOnTextCursor
                     DialogResult = DialogResult.None;
                     return;
                 }
+                if (_cmbShape.SelectedIndex == (int)ParticleShape.CustomImage && string.IsNullOrWhiteSpace(_txtImagePath.Text))
+                {
+                    MessageBox.Show(this, "Выберите файл GIF или PNG для этого эффекта.", "Проверка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    DialogResult = DialogResult.None;
+                    return;
+                }
                 SyncControlsToPreset();
             };
 
             Button btnCancel = new Button
             {
                 Text = "Отмена",
-                Location = new Point(454, 448),
+                Location = new Point(468, 514),
                 Size = new Size(90, 32),
                 DialogResult = DialogResult.Cancel
             };
@@ -206,12 +227,23 @@ namespace ParticleOnTextCursor
             CancelButton = btnCancel;
         }
 
+        private void UpdateShapeSpecificControls()
+        {
+            bool isSym = (_cmbShape.SelectedIndex == (int)ParticleShape.TextSymbol);
+            bool isImg = (_cmbShape.SelectedIndex == (int)ParticleShape.CustomImage);
+            _txtSymbols.Enabled = isSym;
+            _txtImagePath.Enabled = isImg;
+            _btnBrowseImage.Enabled = isImg;
+            _numImageSize.Enabled = isImg;
+        }
+
         private void LoadPresetToControls()
         {
             _txtName.Text = EditedPreset.Name;
             _cmbShape.SelectedIndex = Math.Max(0, Math.Min(_cmbShape.Items.Count - 1, (int)EditedPreset.Shape));
             _txtSymbols.Text = EditedPreset.Symbols ?? "★ ✦ ⚡";
-            _txtSymbols.Enabled = (EditedPreset.Shape == ParticleShape.TextSymbol);
+            _txtImagePath.Text = EditedPreset.ImagePath ?? "";
+            _numImageSize.Value = ClampDecimal(EditedPreset.ImageSize > 0 ? EditedPreset.ImageSize : 48, _numImageSize.Minimum, _numImageSize.Maximum);
 
             _numMinSize.Value = ClampDecimal(EditedPreset.MinSize, _numMinSize.Minimum, _numMinSize.Maximum);
             _numMaxSize.Value = ClampDecimal(EditedPreset.MaxSize, _numMaxSize.Minimum, _numMaxSize.Maximum);
@@ -234,6 +266,8 @@ namespace ParticleOnTextCursor
             {
                 _lstColors.Items.Add("#00E5FF");
             }
+
+            UpdateShapeSpecificControls();
         }
 
         private void SyncControlsToPreset()
@@ -241,6 +275,8 @@ namespace ParticleOnTextCursor
             EditedPreset.Name = _txtName.Text.Trim();
             EditedPreset.Shape = (ParticleShape)_cmbShape.SelectedIndex;
             EditedPreset.Symbols = _txtSymbols.Text;
+            EditedPreset.ImagePath = _txtImagePath.Text;
+            EditedPreset.ImageSize = (int)_numImageSize.Value;
             EditedPreset.MinSize = (int)_numMinSize.Value;
             EditedPreset.MaxSize = (int)_numMaxSize.Value;
             EditedPreset.Gravity = (float)_numGravity.Value;
@@ -254,6 +290,20 @@ namespace ParticleOnTextCursor
             foreach (object item in _lstColors.Items)
             {
                 EditedPreset.ColorsHex.Add(item.ToString());
+            }
+        }
+
+        private void BtnBrowseImage_Click(object sender, EventArgs e)
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Выберите GIF или PNG для эффекта";
+                dlg.Filter = "Анимация и картинки (*.gif;*.png)|*.gif;*.png|Все файлы (*.*)|*.*";
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _txtImagePath.Text = dlg.FileName;
+                    SyncControlsToPreset();
+                }
             }
         }
 
@@ -305,10 +355,10 @@ namespace ParticleOnTextCursor
         private void PreviewTimer_Tick(object sender, EventArgs e)
         {
             _emitTickCounter++;
-            if (_emitTickCounter >= 18)
+            if (_emitTickCounter >= 20)
             {
                 _emitTickCounter = 0;
-                _previewEmitter.Emit(_previewPanel.Width * 0.5f, _previewPanel.Height * 0.62f, EditedPreset, 8, 0.7f, 0, false);
+                _previewEmitter.Emit(_previewPanel.Width * 0.5f, _previewPanel.Height * 0.6f, EditedPreset, 8, 0.7f, 0, false);
             }
             _previewEmitter.Update(_previewTimer.Interval);
             _previewPanel.Invalidate();
@@ -323,6 +373,7 @@ namespace ParticleOnTextCursor
         {
             _previewTimer.Stop();
             _previewTimer.Dispose();
+            _previewEmitter.Dispose();
             base.OnFormClosed(e);
         }
 

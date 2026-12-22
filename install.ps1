@@ -31,9 +31,17 @@ $wsh = New-Object -ComObject WScript.Shell
 $sc = $wsh.CreateShortcut($shortcutPath)
 $sc.TargetPath = $targetExe
 $sc.WorkingDirectory = $installDir
-$sc.Description = "Particle effects and Combo Counter on text cursor"
+$sc.Description = "Particle effects, XP levels and Combo Counter on text cursor"
 $sc.Save()
 
-Write-Host "5. Starting ParticleOnTextCursor..."
-Start-Process -FilePath $targetExe -ArgumentList "--settings"
+Write-Host "5. Starting ParticleOnTextCursor via explorer.exe..."
+$tmpLnk = Join-Path $env:TEMP "launch_particle_settings.lnk"
+$sc2 = $wsh.CreateShortcut($tmpLnk)
+$sc2.TargetPath = $targetExe
+$sc2.Arguments = "--settings"
+$sc2.WorkingDirectory = $installDir
+$sc2.Save()
+Start-Process "explorer.exe" -ArgumentList "`"$tmpLnk`""
+Start-Sleep -Seconds 2
+Remove-Item $tmpLnk -Force -ErrorAction SilentlyContinue
 Write-Host "Done! Installed to: $targetExe"

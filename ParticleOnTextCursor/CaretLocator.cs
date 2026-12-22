@@ -39,9 +39,18 @@ namespace ParticleOnTextCursor
         [DllImport("user32.dll")]
         private static extern bool ClientToScreen(IntPtr hWnd, ref System.Drawing.Point lpPoint);
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        // Cache UIA state per foreground window to avoid expensive COM calls on every keystroke
+        private static IntPtr _lastUiaHwnd = IntPtr.Zero;
+        private static bool _lastHwndUiaSupported = true;
+        private static int _lastUiaQueryTick;
+        private static System.Drawing.Point _lastUiaPoint = System.Drawing.Point.Empty;
+
         public static bool TryGetCaretScreenPoint(bool fallbackToMouse, out System.Drawing.Point result)
         {
-            // 1. Fast Win32 GetGUIThreadInfo (Notepad, Word, WinForms, classic Win32 apps)
+            // 1. Ultra-fast Win32 GetGUIThreadInfo (<0.05 ms)
             GUITHREADINFO info = new GUITHREADINFO();
             info.cbSize = (uint)Marshal.SizeOf(info);
             if (GetGUIThreadInfo(0, ref info) && info.hwndCaret != IntPtr.Zero)
@@ -59,10 +68,43 @@ namespace ParticleOnTextCursor
                 }
             }
 
-            // 2. UI Automation TextPattern (WPF, Chromium/Edge/Chrome, VS Code, Electron where exposed)
-            if (TryGetUiaCaretPoint(out result))
+            // 2. Throttled UI Automation TextPattern (WPF, Chromium/Edge/Chrome, VS Code)
+            IntPtr fg = GetForegroundWindow();
+            int nowTick = Environment.TickCount;
+
+            if (fg != _lastUiaHwnd)
             {
-                return true;
+                _lastUiaHwnd = fg;
+                _lastHwndUiaSupported = true;
+                _lastUiaQueryTick = 0;
+                _lastUiaPoint = System.Drawing.Point.Empty;
+            }
+
+            if (_lastHwndUiaSupported)
+            {
+                int elapsed = unchecked(nowTick - _lastUiaQueryTick);
+                if (elapsed >= 120 || _lastUiaQueryTick == 0)
+                {
+                    _lastUiaQueryTick = nowTick;
+                    System.Drawing.Point uiaPt;
+                    if (TryGetUiaCaretPoint(out uiaPt))
+                    {
+                        _lastUiaPoint = uiaPt;
+                        result = uiaPt;
+                        return true;
+                    }
+                    else
+                    {
+                        // This window doesn't expose UIA TextPattern caret; skip UIA until focus changes
+                        _lastHwndUiaSupported = false;
+                        _lastUiaPoint = System.Drawing.Point.Empty;
+                    }
+                }
+                else if (!_lastUiaPoint.IsEmpty)
+                {
+                    result = _lastUiaPoint;
+                    return true;
+                }
             }
 
             // 3. Optional fallback to mouse cursor position

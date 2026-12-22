@@ -15,7 +15,8 @@ namespace ParticleOnTextCursor
         Star = 2,
         SparkLine = 3,
         Ring = 4,
-        TextSymbol = 5
+        TextSymbol = 5,
+        CustomImage = 6
     }
 
     public enum ComboPosition
@@ -35,6 +36,8 @@ namespace ParticleOnTextCursor
         public ParticleShape Shape { get; set; }
         public List<string> ColorsHex { get; set; }
         public string Symbols { get; set; }
+        public string ImagePath { get; set; }
+        public int ImageSize { get; set; }
         public int MinSize { get; set; }
         public int MaxSize { get; set; }
         public float Gravity { get; set; }
@@ -52,6 +55,8 @@ namespace ParticleOnTextCursor
             Shape = ParticleShape.Circle;
             ColorsHex = new List<string> { "#00E5FF", "#FF2E93", "#FFE600" };
             Symbols = "★ ✦ ⚡";
+            ImagePath = "";
+            ImageSize = 48;
             MinSize = 4;
             MaxSize = 8;
             Gravity = 12f;
@@ -72,6 +77,8 @@ namespace ParticleOnTextCursor
                 Shape = Shape,
                 ColorsHex = ColorsHex != null ? new List<string>(ColorsHex) : new List<string>(),
                 Symbols = Symbols ?? "",
+                ImagePath = ImagePath ?? "",
+                ImageSize = ImageSize > 0 ? ImageSize : 48,
                 MinSize = MinSize,
                 MaxSize = MaxSize,
                 Gravity = Gravity,
@@ -133,10 +140,22 @@ namespace ParticleOnTextCursor
         public int Density { get; set; }
         public float SpeedMultiplier { get; set; }
         public bool FallbackToMouseCursor { get; set; }
+
         public bool ComboEnabled { get; set; }
         public float ComboTimeoutSeconds { get; set; }
         public bool ComboBoostParticles { get; set; }
         public ComboPosition ComboPosition { get; set; }
+        public int ComboThreshold { get; set; }
+
+        public bool XpEnabled { get; set; }
+        public bool FireworkOnLevelUp { get; set; }
+        public bool GlobalHotkeyEnabled { get; set; }
+
+        public int Level { get; set; }
+        public int CurrentXp { get; set; }
+        public long TotalKeystrokes { get; set; }
+        public int BestCombo { get; set; }
+
         public string ActiveEffectId { get; set; }
         public List<EffectPreset> CustomEffects { get; set; }
 
@@ -150,8 +169,25 @@ namespace ParticleOnTextCursor
             ComboTimeoutSeconds = 2.0f;
             ComboBoostParticles = true;
             ComboPosition = ComboPosition.NearCursor;
+            ComboThreshold = 0;
+
+            XpEnabled = true;
+            FireworkOnLevelUp = true;
+            GlobalHotkeyEnabled = true;
+
+            Level = 1;
+            CurrentXp = 0;
+            TotalKeystrokes = 0;
+            BestCombo = 0;
+
             ActiveEffectId = "neon-sparks";
             CustomEffects = new List<EffectPreset>();
+        }
+
+        public static int GetXpRequiredForLevel(int level)
+        {
+            int safeLevel = Math.Max(1, level);
+            return 40 + (safeLevel - 1) * 25;
         }
     }
 
@@ -278,6 +314,7 @@ namespace ParticleOnTextCursor
                 foreach (var custom in settings.CustomEffects)
                 {
                     custom.IsBuiltIn = false;
+                    if (custom.ImageSize <= 0) custom.ImageSize = 48;
                     list.Add(custom);
                 }
             }
@@ -309,16 +346,19 @@ namespace ParticleOnTextCursor
                     var settings = serializer.Deserialize<AppSettings>(json);
                     if (settings != null)
                     {
-                        if (settings.CustomEffects == null)
-                        {
-                            settings.CustomEffects = new List<EffectPreset>();
-                        }
+                        if (settings.CustomEffects == null) settings.CustomEffects = new List<EffectPreset>();
                         if (settings.Density < 1) settings.Density = 1;
                         if (settings.Density > 40) settings.Density = 40;
                         if (settings.SpeedMultiplier < 0.2f) settings.SpeedMultiplier = 0.2f;
                         if (settings.SpeedMultiplier > 3.0f) settings.SpeedMultiplier = 3.0f;
                         if (settings.ComboTimeoutSeconds < 0.5f) settings.ComboTimeoutSeconds = 0.5f;
                         if (settings.ComboTimeoutSeconds > 10.0f) settings.ComboTimeoutSeconds = 10.0f;
+                        if (settings.ComboThreshold < 0) settings.ComboThreshold = 0;
+                        if (settings.ComboThreshold > 30) settings.ComboThreshold = 30;
+                        if (settings.Level < 1) settings.Level = 1;
+                        if (settings.CurrentXp < 0) settings.CurrentXp = 0;
+                        if (settings.TotalKeystrokes < 0) settings.TotalKeystrokes = 0;
+                        if (settings.BestCombo < 0) settings.BestCombo = 0;
                         return settings;
                     }
                 }

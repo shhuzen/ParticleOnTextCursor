@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -8,19 +9,31 @@ namespace ParticleOnTextCursor
     static class Program
     {
         private static Mutex _singleInstanceMutex;
+        public static int ShowSettingsMessageId { get; private set; }
+
+        private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xffff);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern int RegisterWindowMessage(string lpString);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         [STAThread]
         static void Main(string[] args)
         {
+            ShowSettingsMessageId = RegisterWindowMessage("ParticleOnTextCursor_ShowSettings_Msg");
+
             bool createdNew;
             _singleInstanceMutex = new Mutex(true, @"Local\ParticleOnTextCursor_SingleInstance_Mutex", out createdNew);
             if (!createdNew)
             {
-                MessageBox.Show(
-                    "ParticleOnTextCursor уже запущен.\nОткройте иконку в системном трее (возле часов).",
-                    "ParticleOnTextCursor",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                // Signal running instance to open its Settings window immediately
+                if (ShowSettingsMessageId != 0)
+                {
+                    PostMessage(HWND_BROADCAST, ShowSettingsMessageId, IntPtr.Zero, IntPtr.Zero);
+                }
                 return;
             }
 

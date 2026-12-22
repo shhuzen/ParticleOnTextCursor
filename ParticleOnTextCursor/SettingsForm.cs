@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using System.Windows.Forms;
 
 namespace ParticleOnTextCursor
@@ -10,10 +9,12 @@ namespace ParticleOnTextCursor
     {
         private readonly AppSettings _settings;
         private readonly Action _onSettingsChanged;
+        private readonly Action _onTestFirework;
 
         private CheckBox _chkEnabled;
         private CheckBox _chkAutoStart;
         private CheckBox _chkFallbackMouse;
+        private CheckBox _chkGlobalHotkey;
 
         private ComboBox _cmbEffects;
         private Button _btnEditEffect;
@@ -27,18 +28,29 @@ namespace ParticleOnTextCursor
         private CheckBox _chkComboEnabled;
         private CheckBox _chkComboBoost;
         private ComboBox _cmbComboPos;
+        private NumericUpDown _numComboThreshold;
         private TrackBar _trkComboTimeout;
         private Label _lblComboTimeoutValue;
 
+        private CheckBox _chkXpEnabled;
+        private CheckBox _chkFireworkLevelUp;
+        private Label _lblStats;
+
+        private readonly Timer _statsRefreshTimer = new Timer();
         private bool _suppressEvents;
 
-        public SettingsForm(AppSettings settings, Action onSettingsChanged)
+        public SettingsForm(AppSettings settings, Action onSettingsChanged, Action onTestFirework)
         {
             _settings = settings;
             _onSettingsChanged = onSettingsChanged;
+            _onTestFirework = onTestFirework;
 
             BuildUi();
             LoadValues();
+
+            _statsRefreshTimer.Interval = 500;
+            _statsRefreshTimer.Tick += (s, e) => UpdateStatsLabel();
+            _statsRefreshTimer.Start();
         }
 
         private void BuildUi()
@@ -47,7 +59,7 @@ namespace ParticleOnTextCursor
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(520, 560);
+            ClientSize = new Size(540, 705);
             Font = new Font("Segoe UI", 9F);
 
             try
@@ -58,105 +70,107 @@ namespace ParticleOnTextCursor
             {
             }
 
-            int y = 14;
+            int y = 12;
 
             // --- General Group ---
             GroupBox grpGeneral = new GroupBox
             {
                 Text = "Основные",
                 Location = new Point(14, y),
-                Size = new Size(492, 96)
+                Size = new Size(512, 118)
             };
 
-            _chkEnabled = new CheckBox { Text = "Включить эффекты частиц", Location = new Point(14, 22), AutoSize = true };
-            _chkAutoStart = new CheckBox { Text = "Запускать вместе с Windows", Location = new Point(14, 46), AutoSize = true };
-            _chkFallbackMouse = new CheckBox { Text = "Использовать курсор мыши, если окно не отдаёт текстовый курсор", Location = new Point(14, 70), AutoSize = true };
+            _chkEnabled = new CheckBox { Text = "Включить эффекты частиц", Location = new Point(14, 20), AutoSize = true };
+            _chkAutoStart = new CheckBox { Text = "Запускать вместе с Windows", Location = new Point(250, 20), AutoSize = true };
+            _chkGlobalHotkey = new CheckBox { Text = "Глобальный хоткей Ctrl+Alt+P (быстро вкл/выкл)", Location = new Point(14, 46), AutoSize = true };
+            _chkFallbackMouse = new CheckBox { Text = "Курсор мыши, если окно не отдаёт текстовый курсор", Location = new Point(14, 72), AutoSize = true };
 
             _chkEnabled.CheckedChanged += ControlValueChanged;
             _chkAutoStart.CheckedChanged += AutoStart_CheckedChanged;
+            _chkGlobalHotkey.CheckedChanged += ControlValueChanged;
             _chkFallbackMouse.CheckedChanged += ControlValueChanged;
 
-            grpGeneral.Controls.AddRange(new Control[] { _chkEnabled, _chkAutoStart, _chkFallbackMouse });
+            grpGeneral.Controls.AddRange(new Control[] { _chkEnabled, _chkAutoStart, _chkGlobalHotkey, _chkFallbackMouse });
             Controls.Add(grpGeneral);
 
-            y += 106;
+            y += 126;
 
             // --- Effects Group ---
             GroupBox grpEffect = new GroupBox
             {
-                Text = "Эффект частиц",
+                Text = "Эффект частиц (включая свои GIF / PNG)",
                 Location = new Point(14, y),
-                Size = new Size(492, 92)
+                Size = new Size(512, 92)
             };
 
             grpEffect.Controls.Add(new Label { Text = "Текущий эффект:", Location = new Point(14, 26), AutoSize = true });
             _cmbEffects = new ComboBox
             {
                 Location = new Point(130, 22),
-                Width = 344,
+                Width = 364,
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
             _cmbEffects.SelectedIndexChanged += Effects_SelectedIndexChanged;
             grpEffect.Controls.Add(_cmbEffects);
 
-            Button btnAddEffect = new Button { Text = "+ Свой эффект", Location = new Point(14, 54), Size = new Size(120, 28) };
+            Button btnAddEffect = new Button { Text = "+ Свой эффект", Location = new Point(14, 54), Size = new Size(124, 28) };
             btnAddEffect.Click += BtnAddEffect_Click;
 
-            Button btnCloneEffect = new Button { Text = "Дублировать", Location = new Point(140, 54), Size = new Size(105, 28) };
+            Button btnCloneEffect = new Button { Text = "Дублировать", Location = new Point(144, 54), Size = new Size(108, 28) };
             btnCloneEffect.Click += BtnCloneEffect_Click;
 
-            _btnEditEffect = new Button { Text = "Изменить", Location = new Point(251, 54), Size = new Size(105, 28) };
+            _btnEditEffect = new Button { Text = "Изменить", Location = new Point(258, 54), Size = new Size(112, 28) };
             _btnEditEffect.Click += BtnEditEffect_Click;
 
-            _btnDeleteEffect = new Button { Text = "Удалить", Location = new Point(362, 54), Size = new Size(112, 28) };
+            _btnDeleteEffect = new Button { Text = "Удалить", Location = new Point(376, 54), Size = new Size(118, 28) };
             _btnDeleteEffect.Click += BtnDeleteEffect_Click;
 
             grpEffect.Controls.AddRange(new Control[] { btnAddEffect, btnCloneEffect, _btnEditEffect, _btnDeleteEffect });
             Controls.Add(grpEffect);
 
-            y += 102;
+            y += 100;
 
             // --- Density & Speed Group ---
             GroupBox grpPhysics = new GroupBox
             {
                 Text = "Густота и скорость",
                 Location = new Point(14, y),
-                Size = new Size(492, 104)
+                Size = new Size(512, 96)
             };
 
-            grpPhysics.Controls.Add(new Label { Text = "Густота (частиц):", Location = new Point(14, 26), AutoSize = true });
-            _trkDensity = new TrackBar { Location = new Point(135, 20), Width = 280, Minimum = 1, Maximum = 40, TickFrequency = 5 };
-            _lblDensityValue = new Label { Location = new Point(422, 26), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            grpPhysics.Controls.Add(new Label { Text = "Густота (частиц):", Location = new Point(14, 24), AutoSize = true });
+            _trkDensity = new TrackBar { Location = new Point(138, 18), Width = 292, Minimum = 1, Maximum = 40, TickFrequency = 5 };
+            _lblDensityValue = new Label { Location = new Point(438, 24), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkDensity.ValueChanged += ControlValueChanged;
 
-            grpPhysics.Controls.Add(new Label { Text = "Скорость:", Location = new Point(14, 66), AutoSize = true });
-            _trkSpeed = new TrackBar { Location = new Point(135, 60), Width = 280, Minimum = 20, Maximum = 300, TickFrequency = 20 };
-            _lblSpeedValue = new Label { Location = new Point(422, 66), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            grpPhysics.Controls.Add(new Label { Text = "Скорость:", Location = new Point(14, 60), AutoSize = true });
+            _trkSpeed = new TrackBar { Location = new Point(138, 54), Width = 292, Minimum = 20, Maximum = 300, TickFrequency = 20 };
+            _lblSpeedValue = new Label { Location = new Point(438, 60), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkSpeed.ValueChanged += ControlValueChanged;
 
             grpPhysics.Controls.AddRange(new Control[] { _trkDensity, _lblDensityValue, _trkSpeed, _lblSpeedValue });
             Controls.Add(grpPhysics);
 
-            y += 114;
+            y += 104;
 
             // --- Combo Counter Group ---
             GroupBox grpCombo = new GroupBox
             {
-                Text = "Combo Counter (счётчик комбо)",
+                Text = "Combo Counter и порог старта",
                 Location = new Point(14, y),
-                Size = new Size(492, 134)
+                Size = new Size(512, 134)
             };
 
             _chkComboEnabled = new CheckBox { Text = "Включить Combo Counter", Location = new Point(14, 22), AutoSize = true };
-            _chkComboBoost = new CheckBox { Text = "Усиливать частицы с ростом комбо", Location = new Point(220, 22), AutoSize = true };
+            _chkComboBoost = new CheckBox { Text = "Усиливать частицы с ростом комбо", Location = new Point(225, 22), AutoSize = true };
             _chkComboEnabled.CheckedChanged += ControlValueChanged;
             _chkComboBoost.CheckedChanged += ControlValueChanged;
 
-            grpCombo.Controls.Add(new Label { Text = "Позиция на экране:", Location = new Point(14, 54), AutoSize = true });
+            grpCombo.Controls.Add(new Label { Text = "Позиция:", Location = new Point(14, 54), AutoSize = true });
             _cmbComboPos = new ComboBox
             {
-                Location = new Point(140, 50),
-                Width = 220,
+                Location = new Point(80, 50),
+                Width = 175,
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
             _cmbComboPos.Items.AddRange(new object[]
@@ -169,22 +183,70 @@ namespace ParticleOnTextCursor
             });
             _cmbComboPos.SelectedIndexChanged += ControlValueChanged;
 
+            grpCombo.Controls.Add(new Label { Text = "Порог старта (0 = сразу):", Location = new Point(272, 54), AutoSize = true });
+            _numComboThreshold = new NumericUpDown
+            {
+                Location = new Point(430, 50),
+                Width = 64,
+                Minimum = 0,
+                Maximum = 30
+            };
+            _numComboThreshold.ValueChanged += ControlValueChanged;
+
             grpCombo.Controls.Add(new Label { Text = "Сброс комбо (сек):", Location = new Point(14, 92), AutoSize = true });
-            _trkComboTimeout = new TrackBar { Location = new Point(135, 86), Width = 280, Minimum = 5, Maximum = 50, TickFrequency = 5 };
-            _lblComboTimeoutValue = new Label { Location = new Point(422, 92), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            _trkComboTimeout = new TrackBar { Location = new Point(138, 86), Width = 292, Minimum = 5, Maximum = 50, TickFrequency = 5 };
+            _lblComboTimeoutValue = new Label { Location = new Point(438, 92), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkComboTimeout.ValueChanged += ControlValueChanged;
 
-            grpCombo.Controls.AddRange(new Control[] { _chkComboEnabled, _chkComboBoost, _cmbComboPos, _trkComboTimeout, _lblComboTimeoutValue });
+            grpCombo.Controls.AddRange(new Control[]
+            {
+                _chkComboEnabled, _chkComboBoost, _cmbComboPos, _numComboThreshold, _trkComboTimeout, _lblComboTimeoutValue
+            });
             Controls.Add(grpCombo);
 
-            y += 144;
+            y += 142;
+
+            // --- XP, Levels & Records Group ---
+            GroupBox grpXp = new GroupBox
+            {
+                Text = "Система XP, уровни и рекорды",
+                Location = new Point(14, y),
+                Size = new Size(512, 114)
+            };
+
+            _chkXpEnabled = new CheckBox { Text = "Включить XP и уровни", Location = new Point(14, 22), AutoSize = true };
+            _chkFireworkLevelUp = new CheckBox { Text = "Фейерверк и баннер на Level Up", Location = new Point(205, 22), AutoSize = true };
+            _chkXpEnabled.CheckedChanged += ControlValueChanged;
+            _chkFireworkLevelUp.CheckedChanged += ControlValueChanged;
+
+            _lblStats = new Label
+            {
+                Location = new Point(14, 50),
+                Size = new Size(484, 22),
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(255, 20, 90, 160)
+            };
+
+            Button btnTestFirework = new Button { Text = "Тест фейерверка", Location = new Point(14, 76), Size = new Size(140, 28) };
+            btnTestFirework.Click += (s, e) =>
+            {
+                if (_onTestFirework != null) _onTestFirework();
+            };
+
+            Button btnResetStats = new Button { Text = "Сбросить рекорды / XP", Location = new Point(164, 76), Size = new Size(160, 28) };
+            btnResetStats.Click += BtnResetStats_Click;
+
+            grpXp.Controls.AddRange(new Control[] { _chkXpEnabled, _chkFireworkLevelUp, _lblStats, btnTestFirework, btnResetStats });
+            Controls.Add(grpXp);
+
+            y += 122;
 
             // --- Live Test Area ---
-            Controls.Add(new Label { Text = "Поле для проверки (печатай здесь, чтобы сразу увидеть эффект):", Location = new Point(14, y), AutoSize = true });
+            Controls.Add(new Label { Text = "Поле для проверки (печатай здесь, чтобы сразу увидеть эффект и XP):", Location = new Point(14, y), AutoSize = true });
             TextBox txtTest = new TextBox
             {
                 Location = new Point(14, y + 20),
-                Width = 492,
+                Width = 512,
                 Text = ""
             };
             Controls.Add(txtTest);
@@ -192,10 +254,10 @@ namespace ParticleOnTextCursor
             y += 52;
 
             // --- Footer Buttons ---
-            Button btnReset = new Button { Text = "Сбросить по умолчанию", Location = new Point(14, y), Size = new Size(165, 30) };
+            Button btnReset = new Button { Text = "Сбросить настройки", Location = new Point(14, y), Size = new Size(155, 30) };
             btnReset.Click += BtnReset_Click;
 
-            Button btnClose = new Button { Text = "Готово", Location = new Point(406, y), Size = new Size(100, 30) };
+            Button btnClose = new Button { Text = "Готово", Location = new Point(426, y), Size = new Size(100, 30) };
             btnClose.Click += (s, e) => Close();
 
             Controls.Add(btnReset);
@@ -208,6 +270,7 @@ namespace ParticleOnTextCursor
 
             _chkEnabled.Checked = _settings.Enabled;
             _chkAutoStart.Checked = AutoStartManager.IsEnabled();
+            _chkGlobalHotkey.Checked = _settings.GlobalHotkeyEnabled;
             _chkFallbackMouse.Checked = _settings.FallbackToMouseCursor;
 
             RefreshEffectsList();
@@ -218,10 +281,22 @@ namespace ParticleOnTextCursor
             _chkComboEnabled.Checked = _settings.ComboEnabled;
             _chkComboBoost.Checked = _settings.ComboBoostParticles;
             _cmbComboPos.SelectedIndex = Math.Max(0, Math.Min(_cmbComboPos.Items.Count - 1, (int)_settings.ComboPosition));
+            _numComboThreshold.Value = Math.Max(_numComboThreshold.Minimum, Math.Min(_numComboThreshold.Maximum, _settings.ComboThreshold));
             _trkComboTimeout.Value = Math.Max(_trkComboTimeout.Minimum, Math.Min(_trkComboTimeout.Maximum, (int)Math.Round(_settings.ComboTimeoutSeconds * 10f)));
 
+            _chkXpEnabled.Checked = _settings.XpEnabled;
+            _chkFireworkLevelUp.Checked = _settings.FireworkOnLevelUp;
+
             UpdateLabels();
+            UpdateStatsLabel();
             _suppressEvents = false;
+        }
+
+        private void UpdateStatsLabel()
+        {
+            int req = AppSettings.GetXpRequiredForLevel(_settings.Level);
+            _lblStats.Text = string.Format("Уровень: {0} ({1}/{2} XP)   |   Лучшее комбо: {3}x   |   Всего нажатий: {4}",
+                _settings.Level, _settings.CurrentXp, req, _settings.BestCombo, _settings.TotalKeystrokes);
         }
 
         private void RefreshEffectsList()
@@ -269,13 +344,17 @@ namespace ParticleOnTextCursor
             if (_suppressEvents) return;
 
             _settings.Enabled = _chkEnabled.Checked;
+            _settings.GlobalHotkeyEnabled = _chkGlobalHotkey.Checked;
             _settings.FallbackToMouseCursor = _chkFallbackMouse.Checked;
             _settings.Density = _trkDensity.Value;
             _settings.SpeedMultiplier = _trkSpeed.Value / 100.0f;
             _settings.ComboEnabled = _chkComboEnabled.Checked;
             _settings.ComboBoostParticles = _chkComboBoost.Checked;
             _settings.ComboPosition = (ComboPosition)_cmbComboPos.SelectedIndex;
+            _settings.ComboThreshold = (int)_numComboThreshold.Value;
             _settings.ComboTimeoutSeconds = _trkComboTimeout.Value / 10.0f;
+            _settings.XpEnabled = _chkXpEnabled.Checked;
+            _settings.FireworkOnLevelUp = _chkFireworkLevelUp.Checked;
 
             UpdateLabels();
             SaveAndNotify();
@@ -368,12 +447,26 @@ namespace ParticleOnTextCursor
             }
         }
 
+        private void BtnResetStats_Click(object sender, EventArgs e)
+        {
+            if (MessageBox.Show(this, "Сбросить уровень, XP, лучшее комбо и счётчик нажатий?", "Сброс статистики", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                _settings.Level = 1;
+                _settings.CurrentXp = 0;
+                _settings.BestCombo = 0;
+                _settings.TotalKeystrokes = 0;
+                UpdateStatsLabel();
+                SaveAndNotify();
+            }
+        }
+
         private void BtnReset_Click(object sender, EventArgs e)
         {
-            if (MessageBox.Show(this, "Сбросить параметры (густота, скорость, комбо) на значения по умолчанию?\nВаши сохранённые эффекты останутся.", "Сброс", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (MessageBox.Show(this, "Сбросить параметры (густота, скорость, комбо) на значения по умолчанию?\nВаши сохранённые эффекты и статистика останутся.", "Сброс", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 AppSettings defaults = new AppSettings();
                 _settings.Enabled = defaults.Enabled;
+                _settings.GlobalHotkeyEnabled = defaults.GlobalHotkeyEnabled;
                 _settings.Density = defaults.Density;
                 _settings.SpeedMultiplier = defaults.SpeedMultiplier;
                 _settings.FallbackToMouseCursor = defaults.FallbackToMouseCursor;
@@ -381,6 +474,9 @@ namespace ParticleOnTextCursor
                 _settings.ComboTimeoutSeconds = defaults.ComboTimeoutSeconds;
                 _settings.ComboBoostParticles = defaults.ComboBoostParticles;
                 _settings.ComboPosition = defaults.ComboPosition;
+                _settings.ComboThreshold = defaults.ComboThreshold;
+                _settings.XpEnabled = defaults.XpEnabled;
+                _settings.FireworkOnLevelUp = defaults.FireworkOnLevelUp;
                 _settings.ActiveEffectId = defaults.ActiveEffectId;
 
                 LoadValues();
@@ -395,6 +491,13 @@ namespace ParticleOnTextCursor
             {
                 _onSettingsChanged();
             }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _statsRefreshTimer.Stop();
+            _statsRefreshTimer.Dispose();
+            base.OnFormClosed(e);
         }
     }
 }
