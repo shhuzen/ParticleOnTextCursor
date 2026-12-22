@@ -23,3 +23,4 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 История изменений: [docs/Changelog.md](docs/Changelog.md).
+Стресс-тестирование и оптимизация: [docs/STRESS-TEST.md](docs/STRESS-TEST.md) (скрипт `.\stress-test.ps1`).

@@ -63,7 +63,7 @@ namespace ParticleOnTextCursor
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(540, 775);
+            ClientSize = new Size(540, 785);
             Font = new Font("Segoe UI", 9F);
 
             try
@@ -139,30 +139,30 @@ namespace ParticleOnTextCursor
             {
                 Text = "Густота, скорость, смещение и направление вылета",
                 Location = new Point(14, y),
-                Size = new Size(512, 166)
+                Size = new Size(512, 174)
             };
 
             grpPhysics.Controls.Add(new Label { Text = "Густота (частиц):", Location = new Point(14, 24), AutoSize = true });
-            _trkDensity = new TrackBar { Location = new Point(138, 18), Width = 292, Minimum = 1, Maximum = 40, TickFrequency = 5 };
+            _trkDensity = new TrackBar { Location = new Point(138, 18), Size = new Size(292, 28), AutoSize = false, Minimum = 1, Maximum = 40, TickFrequency = 5 };
             _lblDensityValue = new Label { Location = new Point(438, 24), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkDensity.ValueChanged += ControlValueChanged;
 
             grpPhysics.Controls.Add(new Label { Text = "Скорость:", Location = new Point(14, 60), AutoSize = true });
-            _trkSpeed = new TrackBar { Location = new Point(138, 54), Width = 292, Minimum = 20, Maximum = 300, TickFrequency = 20 };
+            _trkSpeed = new TrackBar { Location = new Point(138, 54), Size = new Size(292, 28), AutoSize = false, Minimum = 20, Maximum = 300, TickFrequency = 20 };
             _lblSpeedValue = new Label { Location = new Point(438, 60), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkSpeed.ValueChanged += ControlValueChanged;
 
-            grpPhysics.Controls.Add(new Label { Text = "Смещение X (лево/право):", Location = new Point(14, 96), AutoSize = true });
-            _numOffsetX = new NumericUpDown { Location = new Point(176, 92), Width = 70, Minimum = -150, Maximum = 150, Increment = 5 };
+            grpPhysics.Controls.Add(new Label { Text = "Смещение X (лево/право):", Location = new Point(14, 98), AutoSize = true });
+            _numOffsetX = new NumericUpDown { Location = new Point(176, 95), Width = 68, Minimum = -150, Maximum = 150, Increment = 5 };
             _numOffsetX.ValueChanged += ControlValueChanged;
 
-            grpPhysics.Controls.Add(new Label { Text = "Смещение Y (выше/ниже):", Location = new Point(265, 96), AutoSize = true });
-            _numOffsetY = new NumericUpDown { Location = new Point(424, 92), Width = 70, Minimum = -150, Maximum = 150, Increment = 5 };
+            grpPhysics.Controls.Add(new Label { Text = "Смещение Y (выше/ниже):", Location = new Point(256, 98), AutoSize = true });
+            _numOffsetY = new NumericUpDown { Location = new Point(422, 95), Width = 68, Minimum = -150, Maximum = 150, Increment = 5 };
             _numOffsetY.ValueChanged += ControlValueChanged;
 
-            grpPhysics.Controls.Add(new Label { Text = "Направление:", Location = new Point(14, 130), AutoSize = true });
-            _trkDirection = new TrackBar { Location = new Point(108, 124), Width = 260, Minimum = -180, Maximum = 180, TickFrequency = 45 };
-            _lblDirectionValue = new Label { Location = new Point(374, 130), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            grpPhysics.Controls.Add(new Label { Text = "Направление:", Location = new Point(14, 136), AutoSize = true });
+            _trkDirection = new TrackBar { Location = new Point(108, 130), Size = new Size(256, 28), AutoSize = false, Minimum = -180, Maximum = 180, TickFrequency = 45 };
+            _lblDirectionValue = new Label { Location = new Point(372, 136), AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             _trkDirection.ValueChanged += ControlValueChanged;
 
             grpPhysics.Controls.AddRange(new Control[]
@@ -172,7 +172,7 @@ namespace ParticleOnTextCursor
             });
             Controls.Add(grpPhysics);
 
-            y += 174;
+            y += 182;
 
             // --- Combo Counter Group ---
             GroupBox grpCombo = new GroupBox

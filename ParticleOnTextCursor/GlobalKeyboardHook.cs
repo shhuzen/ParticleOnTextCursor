@@ -9,7 +9,14 @@ namespace ParticleOnTextCursor
     {
         private const int WH_KEYBOARD_LL = 13;
         private const int WM_KEYDOWN = 0x0100;
-        private const int WM_SYSKEYDOWN = 0x0104;
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
+        private const int VK_CONTROL = 0x11;
+        private const int VK_MENU = 0x12; // Alt
+        private const int VK_LWIN = 0x5B;
+        private const int VK_RWIN = 0x5C;
 
         private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -57,16 +64,23 @@ namespace ParticleOnTextCursor
 
         private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
+            if (nCode >= 0 && wParam == (IntPtr)WM_KEYDOWN)
             {
-                int vkCode = Marshal.ReadInt32(lParam);
-                Keys key = (Keys)vkCode;
-                if (!IsIgnoredModifier(key))
+                // Skip hotkey combos with Ctrl / Alt / Win so we never interfere with other apps' shortcuts (e.g. Alt+Shift+A)
+                bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+                bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+                bool winDown = ((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0) || ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0);
+                if (!ctrlDown && !altDown && !winDown)
                 {
-                    Action<Keys> handler = KeyPressed;
-                    if (handler != null)
+                    int vkCode = Marshal.ReadInt32(lParam);
+                    Keys key = (Keys)vkCode;
+                    if (!IsIgnoredModifier(key))
                     {
-                        handler(key);
+                        Action<Keys> handler = KeyPressed;
+                        if (handler != null)
+                        {
+                            handler(key);
+                        }
                     }
                 }
             }
