@@ -73,6 +73,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="TrayIconHelper.cs" />
+    <Compile Include="Updater.cs" />
     <EmbeddedResource Include="ParticleForm.resx">
       <DependentUpon>ParticleForm.cs</DependentUpon>
     </EmbeddedResource>

@@ -113,9 +113,27 @@ namespace ParticleOnTextCursor
             {
                 Shown += (s, e) => StartStressBenchmark();
             }
-            else if (openSettingsOnStart)
+            else
             {
-                Shown += (s, e) => OpenSettings();
+                if (openSettingsOnStart)
+                {
+                    Shown += (s, e) => OpenSettings();
+                }
+
+                if (_settings.CheckUpdatesOnStart)
+                {
+                    Shown += (s, e) => Updater.CheckOnStartupAsync(this, NotifyUpdateBalloon);
+                }
+            }
+        }
+
+        private void NotifyUpdateBalloon(string title, string text)
+        {
+            if (_trayIcon != null)
+            {
+                _trayIcon.BalloonTipTitle = title;
+                _trayIcon.BalloonTipText = text;
+                _trayIcon.ShowBalloonTip(4000);
             }
         }
 

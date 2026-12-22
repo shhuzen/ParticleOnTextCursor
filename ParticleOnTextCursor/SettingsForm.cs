@@ -15,6 +15,10 @@ namespace ParticleOnTextCursor
         private CheckBox _chkAutoStart;
         private CheckBox _chkFallbackMouse;
         private CheckBox _chkGlobalHotkey;
+        private CheckBox _chkAutoUpdate;
+        private Button _btnCheckUpdates;
+        private Label _lblUpdateStatus;
+        private Label _lblVersion;
 
         private ComboBox _cmbEffects;
         private Button _btnEditEffect;
@@ -63,7 +67,7 @@ namespace ParticleOnTextCursor
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(540, 785);
+            ClientSize = new Size(540, 824);
             Font = new Font("Segoe UI", 9F);
 
             try
@@ -81,23 +85,26 @@ namespace ParticleOnTextCursor
             {
                 Text = "Основные",
                 Location = new Point(14, y),
-                Size = new Size(512, 118)
+                Size = new Size(512, 146)
             };
 
             _chkEnabled = new CheckBox { Text = "Включить эффекты частиц", Location = new Point(14, 20), AutoSize = true };
             _chkAutoStart = new CheckBox { Text = "Запускать вместе с Windows", Location = new Point(250, 20), AutoSize = true };
             _chkGlobalHotkey = new CheckBox { Text = "Глобальный хоткей Ctrl+Alt+P (быстро вкл/выкл)", Location = new Point(14, 46), AutoSize = true };
             _chkFallbackMouse = new CheckBox { Text = "Курсор мыши, если окно не отдаёт текстовый курсор", Location = new Point(14, 72), AutoSize = true };
+            _chkAutoUpdate = new CheckBox { Text = "Проверять обновления при запуске", Location = new Point(14, 98), AutoSize = true };
+            _lblVersion = new Label { Text = "Версия " + Updater.CurrentVersion.ToString(), Location = new Point(290, 100), AutoSize = true, ForeColor = SystemColors.GrayText };
 
             _chkEnabled.CheckedChanged += ControlValueChanged;
             _chkAutoStart.CheckedChanged += AutoStart_CheckedChanged;
             _chkGlobalHotkey.CheckedChanged += ControlValueChanged;
             _chkFallbackMouse.CheckedChanged += ControlValueChanged;
+            _chkAutoUpdate.CheckedChanged += ControlValueChanged;
 
-            grpGeneral.Controls.AddRange(new Control[] { _chkEnabled, _chkAutoStart, _chkGlobalHotkey, _chkFallbackMouse });
+            grpGeneral.Controls.AddRange(new Control[] { _chkEnabled, _chkAutoStart, _chkGlobalHotkey, _chkFallbackMouse, _chkAutoUpdate, _lblVersion });
             Controls.Add(grpGeneral);
 
-            y += 126;
+            y += 154;
 
             // --- Effects Group ---
             GroupBox grpEffect = new GroupBox
@@ -278,11 +285,18 @@ namespace ParticleOnTextCursor
             Button btnReset = new Button { Text = "Сбросить настройки", Location = new Point(14, y), Size = new Size(155, 30) };
             btnReset.Click += BtnReset_Click;
 
+            _btnCheckUpdates = new Button { Text = "Проверить обновления", Location = new Point(180, y), Size = new Size(165, 30) };
+            _btnCheckUpdates.Click += BtnCheckUpdates_Click;
+
             Button btnClose = new Button { Text = "Готово", Location = new Point(426, y), Size = new Size(100, 30) };
             btnClose.Click += (s, e) => Close();
 
+            _lblUpdateStatus = new Label { Location = new Point(14, y + 36), AutoSize = true, ForeColor = SystemColors.GrayText };
+
             Controls.Add(btnReset);
+            Controls.Add(_btnCheckUpdates);
             Controls.Add(btnClose);
+            Controls.Add(_lblUpdateStatus);
         }
 
         private void LoadValues()
@@ -293,6 +307,7 @@ namespace ParticleOnTextCursor
             _chkAutoStart.Checked = AutoStartManager.IsEnabled();
             _chkGlobalHotkey.Checked = _settings.GlobalHotkeyEnabled;
             _chkFallbackMouse.Checked = _settings.FallbackToMouseCursor;
+            _chkAutoUpdate.Checked = _settings.CheckUpdatesOnStart;
 
             RefreshEffectsList();
 
@@ -395,6 +410,7 @@ namespace ParticleOnTextCursor
             _settings.ComboTimeoutSeconds = _trkComboTimeout.Value / 10.0f;
             _settings.XpEnabled = _chkXpEnabled.Checked;
             _settings.FireworkOnLevelUp = _chkFireworkLevelUp.Checked;
+            _settings.CheckUpdatesOnStart = _chkAutoUpdate.Checked;
 
             UpdateLabels();
             SaveAndNotify();
@@ -405,6 +421,69 @@ namespace ParticleOnTextCursor
             if (_suppressEvents) return;
             AutoStartManager.SetEnabled(_chkAutoStart.Checked);
             SaveAndNotify();
+        }
+
+        private void BtnCheckUpdates_Click(object sender, EventArgs e)
+        {
+            _btnCheckUpdates.Enabled = false;
+            _lblUpdateStatus.ForeColor = SystemColors.GrayText;
+            _lblUpdateStatus.Text = "Проверяю обновления...";
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                Updater.UpdateInfo found = null;
+                string error = null;
+                try
+                {
+                    found = Updater.CheckForUpdate();
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+
+                Updater.UpdateInfo info = found;
+                string errorMessage = error;
+                BeginInvoke((Action)delegate
+                {
+                    if (IsDisposed || !IsHandleCreated) return;
+
+                    if (errorMessage != null)
+                    {
+                        _lblUpdateStatus.ForeColor = Color.Firebrick;
+                        _lblUpdateStatus.Text = "Нет связи с GitHub: " + errorMessage;
+                        _btnCheckUpdates.Enabled = true;
+                        return;
+                    }
+
+                    if (info == null)
+                    {
+                        _lblUpdateStatus.Text = "У вас последняя версия (" + Updater.CurrentVersion.ToString() + ")";
+                        _btnCheckUpdates.Enabled = true;
+                        return;
+                    }
+
+                    _lblUpdateStatus.Text = "Доступна версия " + info.VersionText + ". Скачиваю...";
+                    System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            string file = Updater.DownloadAsset(info);
+                            Updater.ApplyUpdate(file, this);
+                        }
+                        catch (Exception ex)
+                        {
+                            BeginInvoke((Action)delegate
+                            {
+                                if (IsDisposed || !IsHandleCreated) return;
+                                _lblUpdateStatus.ForeColor = Color.Firebrick;
+                                _lblUpdateStatus.Text = "Ошибка обновления: " + ex.Message;
+                                _btnCheckUpdates.Enabled = true;
+                            });
+                        }
+                    });
+                });
+            });
         }
 
         private void Effects_SelectedIndexChanged(object sender, EventArgs e)

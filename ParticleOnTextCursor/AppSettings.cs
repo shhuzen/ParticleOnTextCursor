@@ -153,6 +153,7 @@ namespace ParticleOnTextCursor
         public bool XpEnabled { get; set; }
         public bool FireworkOnLevelUp { get; set; }
         public bool GlobalHotkeyEnabled { get; set; }
+        public bool CheckUpdatesOnStart { get; set; }
 
         public int Level { get; set; }
         public int CurrentXp { get; set; }
@@ -180,6 +181,7 @@ namespace ParticleOnTextCursor
             XpEnabled = true;
             FireworkOnLevelUp = true;
             GlobalHotkeyEnabled = true;
+            CheckUpdatesOnStart = true;
 
             Level = 1;
             CurrentXp = 0;

@@ -34,6 +34,13 @@ namespace ParticleOnTextCursor
 
             ShowSettingsMessageId = RegisterWindowMessage("ParticleOnTextCursor_ShowSettings_Msg");
 
+            bool restartedByUpdate = args != null && args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
+            if (restartedByUpdate)
+            {
+                // Старый экземпляр ещё держит мьютекс - даём ему время выйти.
+                Thread.Sleep(3000);
+            }
+
             bool createdNew;
             _singleInstanceMutex = new Mutex(true, @"Local\ParticleOnTextCursor_SingleInstance_Mutex", out createdNew);
             if (!createdNew)
@@ -44,6 +51,8 @@ namespace ParticleOnTextCursor
                 }
                 return;
             }
+
+            Updater.CleanupOldFiles();
 
             try
             {
